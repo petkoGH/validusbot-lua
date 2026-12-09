@@ -303,7 +303,19 @@ Cavebot.Load("hunt.validuswpt", {
     Cavebot.BundleFeature.Targeting,
     Cavebot.BundleFeature.Looter
 })
+
+for _, bundle in ipairs(Cavebot.GetAvailableWaypoints()) do
+    print(bundle.name, bundle.filename, bundle.path)
+    -- Cavebot.Load(bundle.path)
+end
 ```
+
+`Cavebot.GetAvailableWaypoints()` scans the product `Waypoints` folder on every
+call and returns an alphabetically sorted array of `CavebotWaypointFile`
+records. Each record contains `name` (without extension), `filename`, and an
+absolute `path` accepted directly by `Cavebot.Load`. The result therefore
+reflects files added, removed, or renamed since the previous call without
+restarting the bot.
 
 For settings, `features == nil` selects all 19 GUI feature sections. An empty
 table selects none; `{ all = true, scripter = false }` selects all except
@@ -559,9 +571,17 @@ belongs to.
 builder may record only `CanvasLine`, `CanvasRect`, `CanvasCircle`,
 `CanvasPath`, `CanvasText`, and `CanvasTexture` commands. Coordinates are
 DPI-scaled logical pixels and drawing is clipped to the canvas. The canvas
-does not expose ImGui draw-list pointers, arbitrary texture handles, callbacks,
-or backend state. Item IDs, raw sprite IDs, and curated monster names use the
+does not expose ImGui draw-list pointers, arbitrary texture handles, drawing
+callbacks, or backend state. Its only event is the optional `on_click` option,
+`function(x, y, button, shift, ctrl, alt)`: a left (`1`) or right (`2`) click
+in the same canvas coordinates, queued to the game update like other widget
+events. Item IDs, raw sprite IDs, and curated monster names use the
 same bounded asynchronous caches as ordinary texture controls.
+`UI.MonsterTexture` resolves a name through the curated Canary appearance
+artifact first. It then falls back to `Data/monster_outfits.json`, which maps
+names to a lookType with an optional palette (`head`, `body`, `legs`, `feet`,
+`addons`) or to an object (`"kind": "object"`). The fallback covers every
+client-catalog boss.
 
     UI.IconButton("reload", "refresh", function()
         toolsWindow:Invalidate()
@@ -632,14 +652,17 @@ name ends in `?`. `T[]` means a contiguous 1-based Lua array;
 guess aliases such as `container.index`, `item.id`, or `item.slot`.
 
 The audit covers every file loaded from `docs/Scripts/core`:
-`cavebot.lua`, `cavebot_actions.lua`, `chat_channel.lua`,
-`chat_channel_storage.lua`, `client.lua`, `container.lua`, `cooldowns.lua`,
-`creature.lua`, `creature_iterators.lua`, `engine.lua`,
-`event_proxies.lua`, `features.lua`, `game.lua`, `hotkeys.lua`,
-`http.lua`, `hud_wrapper.lua`, `inventory.lua`, `item.lua`,
-`json.lua`, `lua_consts.lua`, `map.lua`, `minimap.lua`, `module.lua`,
-`npc_trade_storage.lua`, `position.lua`, `self.lua`, `sound.lua`,
-`spells.lua`, `storage.lua`, `ui.lua`, `vip.lua`, and `websocket.lua`.
+`bestiary.lua`, `bosstiary.lua`, `cavebot.lua`, `cavebot_actions.lua`,
+`chat_channel.lua`, `chat_channel_storage.lua`, `client.lua`, `container.lua`,
+`cooldowns.lua`, `creature.lua`, `creature_iterators.lua`,
+`daily_rewards.lua`, `engine.lua`, `event_proxies.lua`, `features.lua`,
+`forge.lua`, `game.lua`, `hotkeys.lua`, `http.lua`, `hud_wrapper.lua`,
+`imbuements.lua`, `inventory.lua`, `item.lua`, `json.lua`, `lua_consts.lua`,
+`login.lua`, `map.lua`, `market.lua`, `minimap.lua`, `modal_dialog.lua`, `module.lua`,
+`npc_trade_storage.lua`, `position.lua`, `prey.lua`, `quick_loot.lua`,
+`self.lua`, `sound.lua`,
+`spells.lua`, `stash.lua`, `storage.lua`, `store.lua`, `task_board.lua`, `ui.lua`,
+`vip.lua`, `websocket.lua`, and `wheel.lua`.
 `zz_api_surface.lua` was also audited. It creates additional callable paths:
 Pascal-case aliases, `Query`/`Actions` buckets, and `Core.<Module>` mirrors.
 `zz_api_surface.lua` adds no new behavior or independent contract. To keep the index
@@ -660,6 +683,14 @@ Position = {
 
 PositionLike = Position | a plain table with the same x/y/z fields
 
+-- Native typed actions read one map/container/inventory object from this
+-- table. The position may be nested as `position` or given as top-level x/y/z.
+ObjectReference = {
+    position?: Position,   -- x/y 0..65535, z 0..255; else top-level x/y/z
+    itemId: integer,       -- 0..65535
+    stackPosition: integer -- 0..255
+}
+
 ScreenPosition = {
     x: number,
     y: number
@@ -676,6 +707,58 @@ ProfileSummary = {
     index: integer,  -- 1-based
     name: string
 }
+
+LoginCharacterInfo = {
+    name: string,
+    world: string,
+    level: string,
+    vocation: string,
+    worldRules: string,
+    dailyRewardState: integer,
+    mainCharacter: boolean,
+    pinned: boolean,
+    hidden: boolean
+}
+
+LoginStateSnapshot = {
+    available: boolean,
+    online: boolean,
+    characterListLoaded: boolean,
+    canLoginToPrevious: boolean,
+    premium: boolean,
+    accountPremiumStatus: string,
+    lastSelectedIndex: integer,
+    characterCount: integer,
+    characters: LoginCharacterInfo[]
+}
+
+-- Login's legacy packet watcher types were removed; poll LoginStateSnapshot.
+
+ModalDialogOption = {
+    index: integer,  -- zero-based; -1 only when an observed protocol id was not in the dialog snapshot
+    id: integer,     -- protocol option id
+    text: string
+}
+
+ModalDialogData = {
+    windowId: integer,
+    title: string,
+    description: string,
+    defaultEnterButtonIndex: integer,
+    defaultEscapeButtonIndex: integer,
+    buttons: ModalDialogOption[],
+    choices: ModalDialogOption[]
+}
+
+ModalDialogSummary = {
+    windowId: integer,
+    title: string,
+    description: string
+}
+
+ModalDialogCreateCallback = function(dialog: ModalDialogData) -> nil
+ModalDialogSelectionCallback = function(windowId: integer, button: ModalDialogOption, choice: ModalDialogOption|nil) -> nil
+ModalDialogDestroyCallback = function(dialog: ModalDialogSummary, button: ModalDialogOption|nil, choice: ModalDialogOption|nil) -> nil
 
 FeatureIdentifier = integer | string
 
@@ -708,6 +791,79 @@ UIStyle = {
     colors?: table<string, ColorRGBA>,
     vars?: table<string, number | UIVector2>,
     palette?: table<string, ColorRGBA>
+}
+
+SystemMemoryGetter = function() -> JsonValue, string
+SystemMemoryReadCallback = function(path: string, value: JsonValue, reason: string)
+
+AccessibleObjectReference = {
+    key: string,
+    location: string,
+    name?: string,
+    itemId: integer,
+    count?: integer,
+    tier?: integer,
+    x: integer,
+    y: integer,
+    z: integer,
+    stackPosition: integer
+}
+
+SystemTesterField = {
+    label?: string,
+    kind?: string,  -- integer (default), bool, text, secret, ids, json
+    min?: integer,
+    max?: integer,
+    required?: boolean
+}
+SystemTesterAction = {
+    id: string,
+    label: string,
+    call: function(...: JsonValue) -> boolean, string,
+    fields?: string[], -- ordered dotted input paths; also default positional args
+    args?: function(input: JsonValue, state: JsonValue) -> JsonValue[],
+    state?: boolean,
+    offline?: boolean,
+    capability?: string,
+    selection?: string[],
+    check?: function(input: JsonValue, state: JsonValue, capabilities: JsonValue) -> string|nil,
+    note?: string
+}
+SystemTesterList = {
+    id: string,
+    label: string,
+    path?: string,
+    rows?: function(state: JsonValue) -> JsonValue[],
+    key?: function(row: JsonValue, index: integer) -> string|integer,
+    stamp?: function(row: JsonValue, index: integer) -> string|integer,
+    labelRow?: function(row: JsonValue, index: integer) -> string,
+    columns?: string[],
+    bind?: table<string, string>,
+    select?: function(row: JsonValue, input: JsonValue, state: JsonValue),
+    action?: string
+}
+SystemTesterGetter = {
+    id: string,
+    label: string,
+    call: function(input: JsonValue) -> JsonValue, string
+}
+SystemTesterConfig = {
+    id: string,
+    title: string,
+    input?: table<string, JsonValue>,
+    state: function() -> JsonValue, string,
+    capabilities?: function() -> JsonValue, string,
+    available?: function() -> boolean, string,
+    fields?: table<string, SystemTesterField>,
+    actions?: SystemTesterAction[],
+    lists?: SystemTesterList[],
+    open?: string,
+    summary?: string[][],
+    getters?: SystemTesterGetter[],
+    notes?: string[]
+}
+SystemTesterHandle = {
+    Destroy: function(self: SystemTesterHandle)
 }
 
 UIWindowOptions = {
@@ -779,7 +935,8 @@ UIContainerOptions = {
     align?: "start" | "center" | "end" | "right" | "baseline",
     justify?: "start" | "space-between",
     wrap?: boolean,
-    background?: ColorRGBA
+    background?: ColorRGBA,
+    on_click?: function(x: number, y: number, button: integer, shift: boolean, ctrl: boolean, alt: boolean)  -- UI.Canvas only
 }
 
 UICanvasShapeOptions = {
@@ -872,6 +1029,7 @@ ObjectInfo = {
     hasNoMovementAnimation: boolean,
     isFlagsEmpty: boolean,
     showsInCyclopedia: boolean,
+    hasUpgradeClassification?: boolean,  -- classified (tiered) item; its Market requests send hasTier = true. Absent when appearance data is unavailable.
     tileSpeed: integer,
     itemCategory: integer,
     cyclopediaItemId: integer,
@@ -1076,6 +1234,68 @@ SelfStatusFlags = {
     hasMentorOther: boolean|nil
 }
 
+PlayerSkillSnapshot = {
+    id: integer,
+    level: number,
+    baseLevel: number,
+    loyaltyLevel: number,
+    percentage: number
+}
+
+PlayerDataSnapshot = {
+    layout: string,
+    health: integer,
+    maxHealth: integer,
+    mana: integer,
+    maxMana: integer,
+    capacity: number,
+    buffedCapacity: number,
+    baseMaxCapacity: number,
+    experience: integer,
+    level: integer,
+    levelPercentage: number,
+    soul: integer,
+    currentSpeed: integer,
+    baseSpeed: integer,
+    speedAdjustment: integer,
+    speedFactor: number|nil,
+    staminaMinutes: integer,
+    foodSeconds: integer,
+    offlineTrainingMinutes: integer,
+    baseExperienceGainRate: number|nil,
+    voucherExperienceGainRate: number|nil,
+    grindingExperienceGainRate: number|nil,
+    storeExperienceGainRate: number|nil,
+    experienceGainRateRaw: integer|nil,
+    lowLevelBonusExperienceGainRateRaw: integer|nil,
+    storeExperienceGainRateRaw: integer|nil,
+    staminaExperienceGainRateRaw: integer|nil,
+    statusFlags: integer|nil,
+    secondaryStatusValue: integer|nil,
+    secondaryStatusEngaged: boolean|nil,
+    fightMode: integer|nil,
+    chaseMode: integer,
+    secureModeOn: boolean,
+    pvpEnabled: boolean,
+    expertPvpSettingsEnabled: boolean,
+    pvpMode: integer,
+    tacticsState1: integer|nil,
+    tacticsState2: integer|nil,
+    bankBalance: integer|nil,
+    resourceBalances: table<integer, integer>|nil,
+    playerDataProviderFlag: boolean|nil,
+    resourceBalance2Available: boolean|nil,
+    unknownFlagF1: boolean|nil,
+    previousHealthPercentage: integer|nil,
+    manaShieldCapacity: integer,
+    maxManaShieldCapacity: integer,
+    manaShieldActive: boolean|nil,
+    harmony: integer|nil,
+    serene: boolean|nil,
+    skills: PlayerSkillSnapshot[],
+    unknownRecords: integer[]
+}
+
 SelfStatsSnapshot = {
     health: integer|nil,
     maxHealth: integer|nil,
@@ -1100,12 +1320,18 @@ SelfStatsSnapshot = {
     soul: integer|nil,
     staminaHours: integer|nil,
     staminaDays: integer|nil,
-    levelPercent: integer|nil,
+    levelPercent: number|nil,
     healthPercent: number|nil,
     manaPercent: number|nil,
     hasTarget: boolean|nil,
     hasFollow: boolean|nil,
-    statusFlags: SelfStatusFlags
+    statusFlags: SelfStatusFlags,
+    playerData: PlayerDataSnapshot|nil,
+    experience: integer|nil,
+    bankBalance: integer|nil,
+    foodSeconds: integer|nil,
+    offlineTrainingMinutes: integer|nil,
+    skills: PlayerSkillSnapshot[]|nil
 }
 ```
 
@@ -1115,7 +1341,11 @@ Creature iterator collection methods return `Creature[]`;
 coordinates); `Creature:GetOutfit -> CreatureOutfit`; and
 `Self.GetMousePositionInWorld -> Position|nil`.
 `Self.GetStatusFlagsSnapshot -> SelfStatusFlags` and
-`Self.GetStatsSnapshot -> SelfStatsSnapshot`.
+`Self.GetPlayerData -> PlayerDataSnapshot|nil`; and
+`Self.GetStatsSnapshot -> SelfStatsSnapshot`. The two XP boost countdowns in
+the player-data protocol are not members of `TPlayerData`; the verified modern
+object exposes the four gain-rate values instead. Unknown modern fields are
+kept explicitly raw rather than assigned guessed gameplay names.
 `Self.HasCharacterFlag(flag)` accepts a named `CharacterFlag` value or a raw
 integer bit position from 0 through 31. It returns `nil` when live player data
 is unavailable and otherwise returns a boolean. `CharacterFlag.COUNT` is an
@@ -2865,13 +3095,941 @@ Account/session and window helpers.
 
 Login/session API:
 - Game.GetCharacterWorld(characterName)
+- Game.GetLoginState()
+- Game.GetCharacterList()
+- Game.CanLoginToPreviouslyLoggedCharacter()
 - Game.LoginToPreviouslyLoggedCharacter()
 - Game.LoginToAccount(email, password)
 - Game.LoginToCharacter(characterName)
+- Game.CloseCharacterList()
 - Game.Logout()
 - Game.EnterWorld()
 - Game.OpenStore()
 - Game.OpenContainerInNewWindow(equipmentSlotOrContainerId, fromContainerNumber?, fromContainerSlot?)
+
+Explicit typed game-channel maintenance/action API (all return `ok, reason`):
+- Game.Ping(), Game.PingBack()
+- Game.ClientCheck(payload), Game.ClientDetails(details)
+- Game.SendExtendedOpcode(opcode, payload), Game.SetTyping(typing)
+- Game.RequestResourceBalance(resource)
+- Game.GreetNPC(npcId), Game.RequestOfferDescription(offerId)
+- Game.RequestQuestLine(questId), Game.RequestTransactionDetails(transactionId)
+- Movement/combat: `SendLogoutPacket`, `StopAutoWalkPacket`,
+  `CancelAttackAndFollowPacket`, `WalkPacket`, `TurnPacket`, `AutoWalkPacket`,
+  `AttackById`, `FollowById`, `LookAtPacket`, `LookInBattleList`, and
+  `AimAtTarget`.
+- Speech/party/trade: `SayPacket`, `CrossHairSpellPacket`, the `*Party*`
+  actions, `RequestTradePacket`, `LookInTradePacket`, `AcceptTradePacket`, and
+  `CloseTradePacket`.
+- General protocol windows and reports: `SubmitTextWindow`,
+  `SubmitHouseWindow`, `InspectPlayer`, `InspectObjectAt`,
+  `InspectObjectById`, `ReportBug`, `ReportRuleViolation`,
+  `RequestHighscores`, and `RequestObjectInfo`.
+- Remaining general messages include fight-mode, Cyclopedia, finder,
+  friend-system, exiva, character-trade, weapon-proficiency, podium, hireling,
+  and the explicitly named profile-specific outfit methods. Native typed
+  actions have no core-Lua declaration and are therefore not in Appendix A;
+  their exact signatures are in "Typed protocol actions" under the Extended
+  native Game API section.
+
+Related actions are routed through contextual modules and also return
+`ok, reason`: the `ChatChannel` request/open/close/invite/exclude/edit actions;
+the `Vip` add/remove/edit/group actions; the
+`Map.Teleport/OpenParentContainer/CyclopediaAction` actions; the `Container`
+show-off/reward/rotate/wrap/report/update/action operations; `NPCTrade.Look/Close`; and
+`ModalDialog.SendAnswer`.
+
+`Imbuements` is the first live-storage contextual module. It provides
+`IsAvailable`, `GetCapabilities`, `GetDurations`, `GetGoldBalance`, and `GetWindowState`, plus
+`RequestInventory`, `BeginItemSelection`, `SelectItem`, `Apply`, `Clear`, and
+`Close`. Queries copy bounded data from the current client storage on the game
+thread; packet events are not used as state caches. `Apply` validates the live
+window, requested slot and imbuement membership, empty-slot state, material
+counts and live spendable gold. Native UI recipe/slot selection is not required.
+`Clear` validates the requested non-empty slot and clearing cost. Both actions
+re-read context/resources before queued dispatch. `GetGoldBalance()` reads the
+verified cross-architecture balance helper and returns bankGold, inventoryGold,
+totalSpendableGold plus a reason, independently of the imbuing window. If it is
+unavailable, gold validation fails closed. The apply packet contains only a slot
+and recipe ID: it targets the server's current shrine item. To choose an item
+without manual UI picking, send `SelectItem(object)` and wait for that item's
+fresh window/catalog before Apply; the duration tracker is not a target address.
+`directApply`/`directClear` capabilities identify DLLs supporting these semantics.
+
+`Prey` is the x64 live-storage module for the current official client. It
+provides `IsAvailable()`, `GetCapabilities()`, and `GetState()`, plus
+`ListReroll(slot)`, `BonusReroll(slot)`, `SelectMonster(slot, index)`,
+`RequestAllMonsters(slot)`, `SelectMonsterByRace(slot, raceId)`,
+`SetAutomaticExtend(slot, option)`, and the compatibility
+`TaskAction(slot, action, upgrade, raceId?)`. Actions return `ok, reason` and
+read a fresh bounded snapshot; packet events are never used as state. The state
+contains three owned slot DTOs, prices, wildcard balance, bonus and monster
+selection data, race IDs, and the read-only hunting-task compatibility race
+set. `timeLeftRaw` remains raw because its client clock conversion is not
+proven. Paid list rerolls are disabled because Prey storage does not expose a
+live gold balance; free rerolls, wildcard-cost actions, selection membership,
+and automatic-extend affordability are validated from current storage.
+`TaskAction` returns `unsupported_client` on the official 15.25 x64 profile:
+the legacy `0xBA` task opcode conflicts with current Soul Seals and no legacy
+task-slot storage exists. Consult `GetCapabilities()` rather than guessing.
+
+`Market` is the independently verified x64/x86 live-storage module for the
+current client. It
+provides `IsAvailable()`, `GetCapabilities()`, and `GetState()`, plus `Leave()`,
+`BrowseOwnHistory()`, `BrowseOwnOffers()`,
+`BrowseItem(itemId, hasTier, tier)`,
+`CreateOffer(type, itemId, hasTier, tier, amount, price, anonymous)`,
+`CancelOffer(timestamp, counter)`, and
+`AcceptOffer(timestamp, counter, amount)`. Actions return `ok, reason` and use
+the existing session-aware safe queue. `GetState()` copies the current Market
+controller category IDs, depot counts, selected item, item-detail strings,
+aggregate purchase/sale statistics, public offers, own offers, history, and
+resource balances into owned Lua tables; packet events are never used as a
+gameplay-state cache. Create validates the live 100-offer cap and calls the
+client's proven maximum-amount routine, which incorporates current resources,
+fees, price limits, and stack limits. Cancel and accept require exact live
+offers; accept also validates current gold or depot quantity. Category names
+and the exact meaning of `specialCurrencyCount` are deliberately not inferred.
+No value-consuming Market operation is exercised automatically during testing.
+
+`DailyRewards` is the independently verified x64/x86 live-storage module for
+the active client. It provides `IsAvailable()`, `GetCapabilities()`, and `GetState()`, plus
+`OpenWall()`, `RequestHistory()`, and `Collect(target, selections)`. State is
+copied from the current client on the game thread into owned Lua tables and
+includes wall/lock/readiness fields, streak data, resting-area bonuses,
+free/premium rewards, selection items, and history. Packet events are not used
+as a gameplay-state cache. `Collect` re-reads live state, requires the current
+reward to be ready and unlocked, validates instant-access balance for target
+`1`, applies the architecture-specific proven reward-state semantics, and
+checks the current reward position. Pick rewards require unique
+offered item IDs whose positive counts sum exactly to `itemsToPick`; fixed
+rewards reject selections. Actions return `ok, reason` and use the bounded,
+session-aware safe queue. Each reward has `kind` `1` (pick `itemsToPick`
+from `items`) or `2` (fixed). A fixed reward combines independent parts:
+`preyWildcards`, `xpBoost` (the value the client shows) and `items` with
+counts. Any part may be zero or empty. On x64, `rewardState` is `0` fully,
+`1` partially or `2` not collectable. `nextDailyRewardPosition` is the
+0-based next day. `isUsingRewardShrine` means the wall was opened at a shrine.
+`isDailyRewardLocked`, `dailyRewardTimeToUnlock` and `rewardStreakTimeLeft`
+(seconds) come from the raw epoch `dailyRewardUnlockTimestamp` and
+`rewardStreakDeadline`. x64 Collect refuses state `2` and a locked reward.
+Like the client, it requires target `0` when `isUsingRewardShrine` and `1`
+otherwise (Instant Reward Access). `dailyRewardReadyToPickUp` is the
+server's indicator flag and is not required.
+`dailyRewardStreakState` is `0` already collected, `1` expired, `2` running,
+`3` frozen or `4` never collected. History `type` is `0` collection, `1`
+support tool or `2` gained joker. On the Gunzodus 15.40 x64 client every
+reward is fixed and may add `cosmeticTokens` and `xpBoostPercent`; the state
+adds `cosmeticTokenCount`, `rewardStreakBonuses` (one per streak day, the last
+holds for longer streaks) and `currentRewardStreakBonus`, and
+`restingAreaBonuses` is empty. `GetCapabilities()` then reports
+`streakBonuses` and `cosmeticTokens` instead of `bonuses`. No reward claim is
+exercised automatically during testing.
+
+`Wheel` is the x64/x86 live-storage module for Wheel of Destiny and Gem Atelier.
+It provides `IsAvailable()`, `GetCapabilities()`, and `GetState()`, plus
+`Open(ownerId)`, `Save()`, `LoadPreset(name)`, `Reset()`, `ApplyBuild(points)`,
+`DestroyGem(gemId)`, `RevealGem(quality)`, `SwitchGemDomain(gemId)`,
+`ToggleGemLock(gemId)`, and `ImproveGemGrade(fragmentType, modifierId)`.
+`ApplyBuild` takes points for all 36 slices (slice 1 first; the slices form a
+6x6 grid read row by row) and keeps the socketed gems. It is checked like the
+client's editor on x64:
+- each slice is within its `nodeMaximums` entry;
+- the total is within `totalSkillPoints` (`regularSkillPoints` +
+  `specialSkillPoints` + one per modifier grade at 3);
+- every slice with points is a center slice (15, 16, 21, 22) or touches a
+  full slice that reaches the center through full slices, using the client's
+  own neighbour table;
+- the change fits `openMode` (`SKILL_WHEEL_OPEN_MODE`): `1` edit allows adding
+  and removing, `2` add points only (the build may not go below the saved
+  one, re-spending is temple-only), `0` read only. The same rule applies to
+  `Save`, `LoadPreset` and `Reset` on x64.
+
+`vocation` is the configuration's vocation, and `openMode` is the client's
+storage `+0x168`, which older builds exposed as `vocation`.
+
+State is copied from the current
+client on the game thread and includes unspent points, draft/server
+configurations, 36 nodes, four sockets, presets, point sources, revealed gems,
+unrevealed counts, current modifier grades, fragments, and spendable gold.
+Packet events are never used as a gameplay-state cache. Gem quality is `0`
+lesser, `1` regular, or `2` greater and is derived from the proven modifier
+layout. Fragment type `0` is lesser/basic and `1` is greater/supreme. Costly
+actions re-read and validate live gold, fragment counts, grades, lock/socket
+state, and the 600-gem cap; they do not require a confirmation argument.
+Actions return `ok, reason` and use the bounded session-aware safe queue. No
+live test automatically spends gold, fragments, or gems.
+
+`Bestiary` is the live-storage module for monster races and Charms on verified
+x64 and x86 clients. It
+provides `IsAvailable()`, `GetCapabilities()`, and `GetState()`, plus
+`RequestRaces()`, `RequestCreaturesByIds(raceIds)`,
+`RequestCreaturesByName(name)`, `RequestMonsterData(raceId)`,
+`UnlockCharm(charmId)`, `AssignCharm(charmId, raceId)`,
+`ClearCharm(charmId)`, and `ResetCharms()`. State is copied on the game thread
+into bounded owned tables containing classification summaries, the current
+race list, separate major/minor assignable race lists, proven race progress,
+current charm grade and assignment data, major/minor currencies, assignment
+slots, clear/reset costs, and spendable gold. Race `unlockState` is the
+client's value: 0 unknown, 1 to 3 stage 0 to 2 of 3, 4 completed; kill
+thresholds fill in after `RequestMonsterData(raceId)`. Charm `kind` is 0 major
+offensive, 1 major defensive, or 2 minor; `unlockGrade` is 0 locked or grade 1
+to 3. On x64, assignable races, which the client stores by ID only, are named
+through the client's own race catalog. Packet events are never used as
+a gameplay-state cache. Unlock/upgrade requires a current effect and a cost
+verified for its ID, kind, and grade; assignment validates current unlock,
+slot, assignment, and compatible race membership; clear/reset validate current
+bank-plus-inventory gold. Actions return `ok, reason`, use the bounded
+session-aware safe queue, and require no confirmation argument. Automated
+tests do not spend charm resources or gold. The older verified x86 schema has
+one assignable-race set and no proven minor/grade/reset-all state; it maps its
+live unlocked bit and unlock cost into the common DTO, leaves absent fields
+neutral, and returns `unsupported_client` for `ResetCharms()`.
+
+`Bosstiary` is the independently verified x64/x86 live-storage module for boss
+progress, slots, and cooldowns. It provides `IsAvailable()`, `GetCapabilities()`, and `GetState()`,
+plus `Open()`, `OpenSlots()`, `EditSlot(slotId, bossId)`, and
+`SelectDifficulty(bossId, action, selection?)`. State is copied on the game
+thread into bounded owned tables containing the verified static thresholds,
+current boss list, highlighted boss name, point and loot-bonus values,
+selectable bosses, three slot records, and tracked-boss cooldown end values.
+`rarity` is the client's value: 0 Bane, 1 Archfoe, 2 Nemesis, which also
+indexes `thresholds` (Prowess, Expertise and Mastery goals). Slot 3 is the
+server's boosted boss. A boss ID missing from the client's boss catalog keeps
+an empty name instead of failing the snapshot (x64). The boss list and slots
+fill only after `Open()` and `OpenSlots()`.
+Native QML outfit pointers are deliberately omitted. Slot IDs 1 and 2 are
+editable; boss ID 0 clears the slot after re-reading its live removal price
+and spendable gold. Difficulty action values are the verified wire values
+0 through 2; actions 0 and 2 carry the conditional selection field. Actions
+return `ok, reason` and use the bounded session-aware safe queue. Automated
+tests do not spend gold or perform a live difficulty change. The older 13.40
+x86 client has no verified boss-difficulty-selection protocol message, so its
+`difficultySelection` capability is false and `SelectDifficulty()` returns
+`unsupported_client`; all other listed Bosstiary queries and actions use its
+independently recovered x86 layouts.
+
+`Forge` is the independently verified x64/x86 live-storage module for the
+Exaltation Forge. It provides `IsAvailable()`, `GetCapabilities()`, and
+`GetState()`, plus `BrowseHistory(page)`, `Fuse(...)`, `ConvergenceFuse(...)`,
+`Transfer(...)`, `ConvergenceTransfer(...)`, `ConvertDustToSlivers()`,
+`ConvertSliversToCores()`, and `IncreaseDustLimit()`. State is copied on the
+game thread into bounded owned tables containing current prices, compatible
+item groups, live resources, dust-limit data, history, and the currently
+visible result dialog. Packet events are never used as a gameplay-state cache.
+Every action re-reads compatible groups and live dust, core, sliver, and gold
+balances; actions return `ok, reason`, require no additional confirmation
+argument, and use the bounded session-aware safe queue. The x86 13.40 client
+uses its independently recovered Qt 5, MSVC x86 tree/vector, storage, dialog,
+and result layouts and its native 20-to-3 dust/sliver conversion baseline.
+Automated tests serialize and reject Forge actions but never perform a live
+value-consuming Forge action.
+
+`TaskBoard` is the live currency, bounty, weekly-task, preference, and shop
+module on the verified x64 client. Bounty tasks and weekly kill tasks carry
+`raceName`, and preference slots carry `preferredRaceName`/`unwantedRaceName`.
+These names come from the client race catalog and are empty for unknown IDs.
+Enum values follow the server task board module:
+- difficulty: 0 Beginner, 1 Adept, 2 Expert, 3 Master;
+- task state: 0 available, 1 active, 2 completed;
+- task kind: 0 bronze, 1 silver, 2 gold, 3 platinum (Gunzodus 15.40 only);
+- daily reroll state: 0 claimable, 1 claimed today, 2 at the maximum;
+- shop offer state: 0 available, 1 not available, 2 not enough points, 3 requires the base outfit, 4 bought.
+
+It preserves the same portable Lua surface
+on x86, but the independently inspected 13.40 x86 client contains none of the
+Task Board storage, dialog, protocol-handler, or protobuf message identities.
+Consequently `IsAvailable()` is false, every capability is false,
+`GetState()` returns `nil, "unsupported_client"`, and every Task Board action
+returns `false, "unsupported_client"` before packet construction. No x64
+offset or modern Task Board opcode is inferred for that older client.
+
+`QuickLoot` is the independently verified x64/x86 live-storage module for
+managed loot destinations and skipped/accepted item rules. It provides
+`IsAvailable()`, `GetCapabilities()`, and `GetState()`, plus `Loot(...)`,
+`LootNearby()`, `SetLootContainer(...)`, `ClearLootContainer(category)`,
+`OpenLootContainer(category)`, the corresponding obtain-container actions,
+`SetFallback(enabled)`, and `SetItemRules(filter, itemIds)`. Queries copy the
+current client-owned map and rule sets into bounded owned Lua data on the game
+thread; packet events are never used as gameplay-state caches. Actions re-read
+the live storage, validate official categories and current assignments, bound
+rule lists to 500 unique nonzero IDs, return `ok, reason`, and use the existing
+session-aware safe queue. x86 uses independently recovered MSVC x86 tree/list/
+unordered-set layouts; no x64 offsets are reused.
+
+`Store` is the independently verified x64/x86 live Game Store module. Queries
+copy the current client-owned balance, categories, offers, filters, deeplink,
+history, and transaction details into bounded owned Lua tables on the game
+thread; packet events are never used as gameplay-state caches. Both profiles
+have byte-exact typed serializers and outgoing decoders. The x86 13.40 opcode
+map and payloads were independently recovered from its protobuf descriptor
+registry and corroborated by the pinned Canary legacy Store dispatcher. The x64
+15.30 extension registry has the same client opcodes. On both profiles the
+category request is an empty message, so `RequestCategories()` accepts only an
+omitted or empty category; category navigation uses `RequestOffers()`. The client
+opens its Store with `RequestCategories()` followed by `RequestOffers({ kind = 0 })`
+(Home).
+Verified x86 read-only requests are enabled. `BuyOffer()` and
+`TransferCurrency()` remain `unsupported_client` before enqueue on x86 until a
+user-authorized live acceptance capture; their serializers and rejection paths
+are fixture-tested without spending Tibia Coins or other value.
+
+`Login` is the managed account and character-session module. It exposes fresh
+client state through `GetState()`, `GetCharacterList()`, `GetCharacter(name)`,
+and `CanLoginToPreviouslyLoggedCharacter()`. Character records include their
+name, world, level, vocation, world-rule and daily-reward values, plus the
+main/pinned/hidden flags. `LoginToAccount(email, password)`,
+`LoginToCharacter(name)`, `LoginToPreviouslyLoggedCharacter()`,
+`CloseCharacterList()`, and `Logout()` return `accepted, reason`; an accepted
+result means that the asynchronous client operation started, not that login
+has completed. `LoginToAccount` passes the password directly to the client and
+the core library does not retain it.
+
+Poll the fresh controller state for character-list and online transitions.
+The old Login.Events/LoginEventProxy watcher was removed: no incoming packet
+callbacks, attempt timeout or error latch participates in Login actions.
+Error/wait/advice text has no verified memory reader. Authentication retains
+the client's session handshake; it cannot be replaced by a standalone typed
+game packet. Never log credentials or include them in snapshot diagnostics.
+
+Each native system is also loaded through its own managed core file:
+`imbuements.lua`, `prey.lua`, `market.lua`, `daily_rewards.lua`, `wheel.lua`,
+`bestiary.lua`, `bosstiary.lua`, `forge.lua`, `task_board.lua`,
+`quick_loot.lua`, `stash.lua`, `login.lua`, and `store.lua`. The original top-level calls remain the
+canonical compatibility API. Each module additionally exposes:
+
+- `System.Get`: direct live-query aliases such as `State()`, `Capabilities()`,
+  and `Available()`; Imbuements instead exposes `Durations()` and
+  `WindowState()` because those are its two proven live stores.
+- `System.Actions`: every typed public action for that system. These are direct
+  references to the native validation/build/enqueue boundary and preserve the
+  exact `ok, reason` result.
+- The migrated modules (Imbuements and systems03â€“13) clear `System.Events`.
+  Prey retains its optional diagnostic API. Generic packet proxies are separate
+  infrastructure and are not needed for live getters or typed actions.
+
+Store's legacy GetTransactionDetails/GetTransactionHistory/GetOfferDescription
+methods send requests, despite their names. Prefer the explicit aliases
+RequestTransactionDetails/RequestTransactionHistory/RequestOfferDescription;
+read GetState for retained client data.
+
+The `Get` tables do not retain results: every call invokes the native live
+storage getter again. The same modules are available under `Core`, for example
+`Core.Forge.Get.State()` and `Core.Forge.Actions.BrowseHistory(0)`.
+
+```text
+DailyRewardSelection = { itemId: integer, count: integer }
+PreyMonsterRace = { id: integer, name: string }
+PreyBonus = { type: integer, name: string, value: integer, level: integer }
+StashItem = { itemId: integer, tier: integer, count: integer }
+StashState = {
+    sessionGeneration: integer,
+    open: boolean,
+    available?: boolean, -- absent when this build cannot read depot availability
+    distinctItemCount: integer,
+    totalItemCount: integer,
+    items: StashItem[]
+}
+StoreOffersRequest = {
+    kind: integer,
+    byteValue?: integer,
+    integerValue?: integer,
+    firstOption?: integer,
+    secondOption?: integer,
+    firstText?: string,
+    secondText?: string
+}
+StoreBuyRequest = {
+    offerId: integer,
+    type: integer,
+    byteValue?: integer,
+    firstText?: string,
+    secondText?: string
+}
+StoreEventRequest = {
+    kind: integer,
+    integerValue?: integer,
+    byteValue?: integer,
+    text?: string
+}
+```
+
+Live-state records. Each getter below returns the record and `"ok"` on
+success, or `nil, reason` on failure. `reason` is one of `"unavailable"`,
+`"unsupported_client"`, `"invalid_layout"`, `"wrong_thread"`, or (except Prey
+and Imbuements) `"native_failure"`; Bosstiary, Forge, TaskBoard, and QuickLoot
+may also return `"unknown"`. `Imbuements.GetWindowState()` also returns
+`nil, "unavailable"` when the window state cannot be read, and
+`Imbuements.GetGoldBalance()` returns `nil, "unavailable"` when the balance
+cannot be read. Every field is present on success unless it is marked `?`;
+arrays may be empty. Integer enum fields without a comment are raw client
+values whose meanings are not established.
+
+| Getter | Success record |
+| --- | --- |
+| `Market.GetState()` | `MarketState` |
+| `Wheel.GetState()` | `WheelState` |
+| `Store.GetState()` | `StoreState` |
+| `Forge.GetState()` | `ForgeState` |
+| `DailyRewards.GetState()` | `DailyRewardsState` |
+| `Imbuements.GetDurations()` | `ImbuementDurationGroup[]` |
+| `Imbuements.GetWindowState()` | `ImbuementWindowState` |
+| `Imbuements.GetGoldBalance()` | `ImbuementGoldBalance` |
+| `Prey.GetState()` / `Prey.GetSlot(slotId)` | `PreyState` / `PreySlot` |
+| `Bestiary.GetState()` | `BestiaryState` |
+| `Bosstiary.GetState()` | `BosstiaryState` |
+| `TaskBoard.GetState()` | `TaskBoardState` (x86: always `nil, "unsupported_client"`) |
+| `QuickLoot.GetState()` | `QuickLootState` |
+| `Stash.GetState()` | `StashState` |
+
+```text
+MarketState = {
+    sessionGeneration: integer,
+    goldBalance: integer,
+    specialCurrencyCount: integer,
+    activeOfferCount: integer,
+    selectedItemId: integer,
+    selectedItemHasTier: boolean,
+    selectedItemTier: integer,
+    categories: integer[],
+    depotItems: MarketDepotItem[],
+    details: MarketItemDetails,
+    buyOffers: MarketOffer[],
+    sellOffers: MarketOffer[],
+    ownBuyOffers: MarketOffer[],
+    ownSellOffers: MarketOffer[],
+    historyBuyOffers: MarketOffer[],
+    historySellOffers: MarketOffer[],
+}
+MarketDepotItem = { itemId: integer, tier: integer, count: integer }
+MarketItemDetails = {
+    itemId: integer,
+    hasTier: boolean,
+    itemTier: integer,               -- numeric tier (details.tier)
+    armor: string,                   -- armor .. tier: the 26 detail texts (details.strings[0..25]), always present, possibly ""
+    attack: string,
+    containerCapacity: string,
+    defense: string,
+    description: string,
+    decayTime: string,
+    protection: string,
+    minimumLevel: string,
+    minimumMagicLevel: string,
+    vocation: string,
+    runeSpell: string,
+    skillBonuses: string,
+    charges: string,
+    weaponType: string,
+    weight: string,
+    augments: string,
+    imbuementSlots: string,
+    magicShieldCapacity: string,
+    cleave: string,
+    physicalReflection: string,
+    perfectShot: string,
+    upgradeClassification: string,
+    elementalBond: string,
+    mantra: string,
+    imbuementEffect: string,
+    tier: string,                    -- detail text; distinct from the integer itemTier
+    purchaseStatistics: MarketStatistics,
+    saleStatistics: MarketStatistics,
+}
+MarketStatistics = { transactionCount: integer, totalPrice: integer, highestPrice: integer, lowestPrice: integer }
+MarketOffer = { timestamp: integer, counter: integer, type: integer, itemId: integer, hasTier: boolean, tier: integer, amount: integer, price: integer, state: integer, playerName: string }
+
+WheelState = {
+    sessionGeneration: integer,
+    unspentSkillPoints: integer,
+    vocation: integer,
+    openMode: integer,               -- x64: 0 read only, 1 edit (add and remove points), 2 add points only; x86: always 0
+    characterName: string,
+    characterFlag: boolean,
+    pointPoolA: integer,
+    pointPoolB: integer,
+    regularSkillPoints: integer,     -- same value as pointPoolA
+    specialSkillPoints: integer,     -- same value as pointPoolB
+    totalSkillPoints: integer,       -- pointPoolA + pointPoolB + 1 per modGrades entry with grade == 3
+    additionalPointsEnabled: boolean,
+    additionalPoints: integer,
+    resourceBalancesAvailable: boolean,
+    bankGold: integer,
+    inventoryGold: integer,
+    guildBankGold: integer,
+    totalSpendableGold: integer,     -- bankGold + inventoryGold (guildBankGold not included)
+    lesserFragments: integer,
+    greaterFragments: integer,
+    gemVessels: boolean,             -- true on the Gunzodus 15.40 x64 layout (8 gem vessels, gems without affinity)
+    unrevealedGemCounts: integer[],  -- one entry per gem quality (3 entries)
+    draft: WheelConfiguration,
+    server: WheelConfiguration,
+    pointSources: WheelPointSource[],
+    presets: WheelPreset[],
+    gems: WheelGem[],
+    modGrades: WheelModGrade[],
+}
+WheelConfiguration = {
+    valid: boolean,
+    vocation: integer,
+    maximumNodePoints: integer,      -- x64: largest slice maximum; x86: 0
+    nodeMaximums: integer[],         -- 36 slices; x64: per-slice maximum points; x86: all 0
+    nodes: integer[],                -- 36 slices
+    sockets: WheelSocket[],          -- 4 affinity sockets, or 8 gem vessels on Gunzodus 15.40 x64
+}
+WheelSocket = {
+    index: integer,                  -- 0-based socket index (the array itself is 1-based)
+    occupied: boolean,
+    gemId: integer,
+    quality?: integer,               -- present only when the configuration has 8 sockets (gem vessels, 15.40 x64): gem quality the vessel accepts
+}
+WheelPointSource = { id: integer, points: integer }
+WheelPreset = { name: string, configuration: WheelConfiguration }
+WheelGem = {
+    id: integer,
+    quality: integer,                -- 0 lesser, 1 regular, 2 greater
+    locked: boolean,
+    affinity?: integer,              -- present only when the gem has an affinity (absent on Gunzodus 15.40)
+    firstBasicModifier: integer,
+    hasSecondBasicModifier: boolean,
+    secondBasicModifier: integer,
+    hasSupremeModifier: boolean,
+    supremeModifier: integer,
+}
+WheelModGrade = { basic: boolean, modifierId: integer, grade: integer }
+
+StoreState = {
+    sessionGeneration: integer,
+    balance: StoreBalance,
+    categories: StoreCategory[],
+    offers: StoreOffer[],
+    sortOrder: integer,
+    activeFilterTags: string[],
+    selectedFilter: string,
+    deeplink: string,
+    currentHistoryPage: integer,
+    historyPageCount: integer,
+    history: StoreHistoryEntry[],
+    transactionDetails: StoreTransactionDetails,
+}
+StoreBalance = { total: integer, confirmed: integer, reserved: integer, updating: boolean, valid: boolean }
+StoreCategory = {
+    name: string,
+    imageIdentifiers: string[],
+    children: StoreCategory[],       -- nested subcategories
+    parentName: string,
+}
+StoreOffer = {
+    name: string,
+    quantities: StoreOfferQuantity[],
+    visualisation: StoreVisualisation,
+    filterTag: string,
+    products: StoreProduct[],
+    needsUserConfiguration: boolean,
+}
+StoreOfferQuantity = {
+    offerId: integer,
+    quantity: integer,
+    price: integer,
+    basePrice: integer,
+    highlightState: integer,
+    disabledReasons: string[],
+    saleEndTimestamp: integer,
+    canBeBought: boolean,
+    currencyType: integer,
+}
+StoreProduct = { name: string, visualisation: StoreVisualisation }
+StoreVisualisation = {
+    type: integer,
+    imageIdentifier: string,
+    appearanceTypeId: integer,
+    headColor: integer,
+    torsoColor: integer,
+    legsColor: integer,
+    detailColor: integer,
+    hasAddon1: boolean,
+    hasAddon2: boolean,
+    femaleAppearanceTypeId: integer,
+    maleAppearanceTypeId: integer,
+    genderToShow: integer,
+}
+StoreHistoryEntry = { transactionId: integer, timestamp: integer, transactionType: integer, change: integer, description: string, currencyType: integer, detailsAvailable: boolean }
+StoreTransactionDetails = {
+    transactionType: integer,
+    timestamp: integer,
+    singleDescription: string,
+    singleCharacterName: string,
+    singleCoinBalanceChange: integer,
+    singlePiecePrice: integer,
+    singleGoldBalanceChange: integer,
+    multiCharacterName: string,
+    multiTotalCoins: integer,
+    multiSoldCoins: integer,
+    multiCoinsRemainingInMarket: integer,
+    multiPiecePrice: integer,
+    multiReceivedGold: integer,
+    children: StoreTransactionDetailChild[],
+}
+StoreTransactionDetailChild = { timestamp: integer, description: string, currencyType: integer, balanceChange: integer }
+
+ForgeState = {
+    sessionGeneration: integer,
+    dustLevel: integer,
+    dustCapacity: integer,
+    nextDustCapacity: integer,
+    dustLimitIncreaseCost: integer,
+    maximumDustLevelReached: boolean,
+    exaltedDust: integer,
+    exaltedSlivers: integer,
+    exaltedCores: integer,
+    costsAvailable: boolean,
+    resourceBalancesAvailable: boolean,
+    totalSpendableGold: integer,     -- bankGold + inventoryGold (balances themselves are not exposed)
+    historyPage: integer,
+    historyLastPage: integer,
+    costs: ForgeCosts,
+    regularPrices: ForgeRegularPrice[],
+    convergenceFusionPrices: ForgeTierPrice[],
+    convergenceTransferPrices: ForgeTierPrice[],
+    corePrices: ForgeCorePrice[],
+    fusionGroups: ForgeItem[][],             -- array of groups, each group an array of items
+    convergenceFusionGroups: ForgeItem[][],
+    transferGroups: ForgeTransferGroup[],
+    convergenceTransferGroups: ForgeTransferGroup[],
+    history: ForgeHistoryEntry[],
+    result: ForgeResult,
+}
+ForgeCosts = {
+    dustToSliverCost: integer,
+    dustToSliverAmount: integer,
+    sliverToCoreCost: integer,
+    sliverToCoreAmount: integer,
+    fusionDustCost: integer,
+    convergenceFusionDustCost: integer,
+    transferDustCost: integer,
+    convergenceTransferDustCost: integer,
+    baseSuccessRate: integer,
+    successCoreBonusRate: integer,
+    tierLossReductionChance: integer,
+}
+ForgeRegularPrice = { classification: integer, tier: integer, value: integer }
+ForgeTierPrice = { tier: integer, value: integer }
+ForgeCorePrice = { tier: integer, cores: integer }
+ForgeItem = { id: integer, tier: integer, count: integer, classification: integer, name: string }
+ForgeTransferGroup = { donors: ForgeItem[], receivers: ForgeItem[] }
+ForgeHistoryEntry = { createdAt: integer, action: string, description: string, hasBonus: boolean }
+ForgeResult = {
+    available: boolean,
+    fusion: boolean,
+    convergence: boolean,
+    successful: boolean,
+    inputItemId: integer,
+    inputTier: integer,
+    resultItemId: integer,
+    resultTier: integer,
+    fusionBonus: integer,
+    coreCount: integer,
+    bonusItemId: integer,
+    bonusItemTier: integer,
+}
+
+DailyRewardsState = {
+    sessionGeneration: integer,
+    instantRewardAccessAmount: integer,
+    dailyRewardJokerAmount: integer,
+    rewardStreakLength: integer,
+    nextDailyRewardPosition: integer,    -- 0-based next day
+    rewardStreakTimeLeft: integer,       -- x64: seconds until the streak deadline; x86: raw stored value, meaning not verified
+    isUsingRewardShrine: boolean,
+    dailyRewardTimeToUnlock: integer,    -- x64: seconds until unlock, locked while > 0; x86: raw stored value, meaning not verified
+    isDailyRewardLocked: boolean,
+    dailyRewardUnlockTimestamp: integer, -- x64 only: epoch seconds; 0 on x86
+    rewardStreakDeadline: integer,       -- x64 only: epoch seconds; 0 on x86
+    basicTrailingValue: integer,         -- 15.30 x64 only; 0 elsewhere
+    rewardState: integer,                -- x64: 0 fully, 1 partially, 2 not collectable; x86: 0 collected, 1 not collected, 2 not available
+    rewardStateMessage: string,
+    jokersNeededForCollecting: integer,
+    dailyRewardStreakState: integer,     -- 0 already collected, 1 expired, 2 running, 3 frozen, 4 never collected
+    dailyRewardReadyToPickUp: boolean,
+    cosmeticTokenCount: integer,         -- Gunzodus 15.40 x64 only; 0 elsewhere
+    currentRewardStreakBonus: integer,   -- Gunzodus 15.40 x64 only; 0 elsewhere
+    rewardStreakBonuses: integer[],      -- Gunzodus 15.40 x64 only; empty elsewhere
+    restingAreaBonuses: DailyRewardRestingAreaBonus[],  -- always empty on Gunzodus 15.40 x64
+    dailyRewards: DailyRewardSet[],
+    history: DailyRewardHistoryEntry[],
+}
+DailyRewardRestingAreaBonus = { streak: integer, description: string }
+DailyRewardSet = { free: DailyReward, premium: DailyReward }
+DailyReward = {
+    kind: integer,                       -- 1 = pick items, 2 = fixed items
+    itemsToPick: integer,
+    preyWildcards: integer,
+    xpBoost: integer,
+    xpBoostPercent: integer,             -- Gunzodus 15.40 x64 only; 0 elsewhere
+    cosmeticTokens: integer,             -- Gunzodus 15.40 x64 only; 0 elsewhere
+    items: DailyRewardItem[],
+}
+DailyRewardItem = { itemId: integer, hasCount: boolean, count: integer }
+DailyRewardHistoryEntry = { timestamp: integer, type: integer, description: string, dayStreak: integer }  -- type: 0 collection, 1 support tool, 2 gained joker
+
+ImbuementDurationGroup = { equipmentSlot: integer, durations: ImbuementDuration[] }
+ImbuementDuration = { present: boolean, name: string, iconId: integer, remainingMilliseconds: integer, active: boolean }
+
+ImbuementWindowState = {
+    sessionGeneration: integer,
+    open: boolean,
+    actionContextReady: boolean,
+    actionQueued: boolean,
+    targetEquipmentSlot: integer,
+    targetItemId: integer,
+    mode: integer,                       -- raw windowMode
+    goldBalanceAvailable: boolean,
+    bankGold?: integer,                  -- present only when goldBalanceAvailable is true
+    inventoryGold?: integer,             -- present only when goldBalanceAvailable is true
+    totalSpendableGold?: integer,        -- present only when goldBalanceAvailable is true; bankGold + inventoryGold
+    selectedItemResolved: boolean,
+    selectedItemReference: ImbuementSelectedItemReference,
+    selectedSlotIndex?: integer,         -- present only when the snapshot's selectionAvailable is true
+    selectedImbuementId?: integer,       -- present only when selectionAvailable is true
+    categoryFilter?: integer,            -- present only when selectionAvailable is true
+    slots: ImbuementSlot[],
+    availableImbuements: ImbuementOption[],
+    ownedResources: ImbuementResource[],
+}
+ImbuementSelectedItemReference = { identifier: integer, hasAuxiliary: boolean, auxiliary: integer }  -- raw client values; meaning not established
+ImbuementSlot = {
+    index: integer,                      -- slot.index as stored (not the Lua array position)
+    empty: boolean,
+    remainingMilliseconds: integer,
+    clearingCost: integer,
+    imbuement: ImbuementOption,          -- always present, also when empty is true
+}
+ImbuementOption = {
+    id: integer,
+    name: string,
+    description: string,
+    category: integer,
+    imageSource: integer,
+    protectionGoldCost: integer,         -- known on x86 only; 0 elsewhere
+    durationMilliseconds: integer,
+    goldCost: integer,
+    requiredResources: ImbuementResource[],
+}
+ImbuementResource = { itemId: integer, amount: integer, name: string }
+
+ImbuementGoldBalance = { bankGold: integer, inventoryGold: integer, totalSpendableGold: integer }   -- Imbuements.GetGoldBalance; totalSpendableGold = bankGold + inventoryGold
+
+PreyState = {
+    sessionGeneration: integer,
+    listRerollPrice: integer,
+    bonusRerollPrice: integer,
+    chooseMonsterPrice: integer,
+    wildcardAmount: integer,
+    preyCards: integer,                  -- same value as wildcardAmount (alias)
+    resourceBalancesAvailable: boolean,
+    bankGold: integer,
+    inventoryGold: integer,
+    moneyBalance: integer,               -- bankGold + inventoryGold
+    taskGoldRerollPrice: integer,
+    taskRaceSelectionPrice: integer,
+    taskCancellationPrice: integer,
+    taskRewardRerollPrice: integer,
+    taskTokenAmount: integer,
+    slots: PreySlot[],
+    taskSlots: PreyTaskSlot[],
+}
+PreySlot = {
+    id: integer,
+    state: integer,
+    unlockOption: integer,
+    timeLeftRaw: integer,                -- raw client value; unit not established
+    freeListRerollEpochSeconds: integer,
+    automaticExtendType: integer,
+    bonus: PreySlotBonus,
+    monsterName: string,
+    monsterChoices: PreyMonsterChoice[],
+    monsterRaceIds: integer[],
+    monsterRaces: PreyMonsterRace[],
+    huntingTaskRaceIds: integer[],
+}
+PreySlotBonus = { type: integer, value: integer, rarity: integer }
+PreyMonsterChoice = { name: string }
+PreyTaskSlot = {
+    id: integer,
+    state: integer,
+    unlockOption: integer,
+    upgraded: boolean,
+    requiredKills: integer,
+    currentKills: integer,
+    rarity: integer,
+    freeRerollEpochSeconds: integer,
+    raceIds: integer[],
+}
+
+BestiaryState = {
+    sessionGeneration: integer,
+    currentClassification: string,
+    availableCharmPoints: integer,
+    unlockedCharmPoints: integer,
+    availableMinorCharmEchoes: integer,
+    unlockedMinorCharmEchoes: integer,
+    remainingAssignableAvailable: boolean,
+    remainingAssignable: integer,
+    resetAllCost: integer,
+    resourceBalancesAvailable: boolean,
+    bankGold: integer,
+    inventoryGold: integer,
+    guildBankGold: integer,
+    totalSpendableGold: integer,         -- bankGold + inventoryGold (guildBankGold not included)
+    classifications: BestiaryClassification[],
+    races: BestiaryRace[],
+    majorAssignableRaces: BestiaryRace[],
+    minorAssignableRaces: BestiaryRace[],
+    bonusEffects: BestiaryBonusEffect[],
+}
+BestiaryClassification = { name: string, totalMonsters: integer, unlockedMonsters: integer }
+BestiaryRace = {
+    id: integer,
+    internalName: string,
+    name: string,
+    unlockState: integer,                -- 0 unknown, 1..3 stage 0..2 of 3, 4 completed
+    animusMasteryBonus: number,
+    animusMasteryPoints: integer,
+    totalKills: integer,
+    details1Kills: integer,
+    details2Kills: integer,
+    details3Kills: integer,
+    leaderKilled: boolean,
+}
+BestiaryBonusEffect = {
+    id: integer,
+    name: string,
+    description: string,
+    kind: integer,                       -- 0 major offensive, 1 major defensive, 2 minor
+    minor: boolean,
+    unlockGrade: integer,                -- 0 locked, else grade 1..3
+    assignedRaceId: integer,
+    clearCost: integer,
+    hasVerifiedNextGradeCost: boolean,
+    nextGradeCost: integer,
+}
+
+BosstiaryState = {
+    sessionGeneration: integer,
+    staticDataAvailable: boolean,
+    highlightedBossName: string,
+    currentBossPoints: integer,
+    maximumBossPoints: integer,
+    currentLootBonus: integer,
+    nextLootBonus: integer,
+    selectableBossesAvailable: boolean,
+    resourceBalancesAvailable: boolean,
+    totalSpendableGold: integer,         -- bankGold + inventoryGold; bank/inventory not exposed separately
+    thresholds: BosstiaryThreshold[],    -- always 3 entries, indexed by rarity + 1
+    bosses: BosstiaryBoss[],
+    selectableBosses: BosstiarySelectableBoss[],
+    slots: BosstiarySlot[],              -- always 3 entries
+    trackedBosses: BosstiaryTrackedBoss[],
+}
+BosstiaryThreshold = { kills: integer[], points: integer[] }   -- each array always 3 entries
+BosstiaryBoss = { id: integer, name: string, rarity: integer, killCount: integer, tracked: boolean }  -- rarity: 0 Bane, 1 Archfoe, 2 Nemesis
+BosstiarySelectableBoss = { id: integer, rarity: integer, name: string }
+BosstiarySlot = {
+    unlocked: boolean,
+    bossId: integer,
+    bossName: string,
+    detailAvailable: boolean,
+    rarity: integer,
+    killCount: integer,
+    lootBonus: integer,
+    killBonus: integer,
+    secondaryRarity: integer,
+    removePrice: integer,
+    inactive: boolean,
+    unlockBossPoints: integer,
+}
+BosstiaryTrackedBoss = { id: integer, name: string, cooldownEnd: integer }
+
+TaskBoardState = {
+    sessionGeneration: integer,
+    currencies: TaskBoardCurrencies,
+    bounty: TaskBoardBounty,
+    weekly: TaskBoardWeekly,
+    shopOffers: TaskBoardShopOffer[],
+}
+TaskBoardCurrencies = { bountyPoints: integer, huntingTaskPoints: integer, soulSeals: integer }
+TaskBoardBounty = {
+    dailyRerolls: integer,
+    rerollState: integer,                -- 0 claimable, 1 claimed today, 2 at the maximum
+    difficulty: integer,                 -- 0 Beginner, 1 Adept, 2 Expert, 3 Master
+    tasks: TaskBoardBountyTask[],
+    talismanUpgrades: TaskBoardTalismanUpgrade[],   -- always 4 entries
+    preferences: TaskBoardPreferenceSlot[],
+}
+TaskBoardBountyTask = {
+    slot: integer,
+    raceId: integer,
+    raceName: string,                    -- client race catalog name; empty when the ID is not in it
+    required: integer,
+    experience: integer,
+    bountyPoints: integer,
+    current: integer,
+    state: integer,                      -- 0 available, 1 active, 2 completed
+    kind: integer,                       -- task tier: 0 bronze, 1 silver, 2 gold; Gunzodus 15.40 adds 3 platinum
+}
+TaskBoardTalismanUpgrade = { id: integer, level: integer, canUpgrade: boolean, cost: integer }
+TaskBoardPreferenceSlot = {
+    index: integer,
+    unlocked: boolean,
+    availableForUnlock: boolean,
+    unlockCost: integer,
+    preferredRaceId: integer,
+    unwantedRaceId: integer,
+    preferredRaceName: string,
+    unwantedRaceName: string,
+}
+TaskBoardWeekly = {
+    anyMonsterRequired: integer,
+    anyMonsterCurrent: integer,
+    difficulty: integer,                 -- 0 Beginner, 1 Adept, 2 Expert, 3 Master
+    maximumDifficulty: integer,
+    killExperience: integer,
+    itemExperience: integer,
+    killsCompleted: integer,
+    itemsCompleted: integer,
+    selectionState: integer,
+    nextReset: integer,
+    expansionUnlocked: boolean,
+    rewardPoints: integer,
+    soulSeals: integer,
+    killTasks: TaskBoardWeeklyKillTask[],
+    deliveryTasks: TaskBoardWeeklyDeliveryTask[],
+}
+TaskBoardWeeklyKillTask = { raceId: integer, raceName: string, required: integer, current: integer }
+TaskBoardWeeklyDeliveryTask = { index: integer, itemId: integer, required: integer, current: integer, state: integer }
+TaskBoardShopOffer = {
+    index: integer,
+    name: string,
+    description: string,
+    price: integer,
+    kind: integer,
+    primaryId: integer,
+    secondaryId: integer,
+    variant: integer,
+    subtype: integer,
+    auxiliary: integer,
+    state: integer,                      -- 0 available, 1 not available, 2 not enough points, 3 requires the base outfit, 4 bought
+}
+
+QuickLootState = {
+    sessionGeneration: integer,
+    fallbackToMainContainer: boolean,
+    activeFilter: integer,               -- 0 or 1 (snapshot rejects other values)
+    managedContainers: QuickLootManagedContainer[],
+    skippedItemIds: integer[],           -- sorted ascending
+    acceptedItemIds: integer[],          -- sorted ascending
+}
+QuickLootManagedContainer = { category: integer, lootContainerId: integer, obtainContainerId: integer }
+```
 
 Notes:
 - Login functions validate required string arguments and return boolean success from the Lua wrapper.
@@ -3029,6 +4187,47 @@ Primary API:
 - Spells.GetInfo(spellWordsOrId)
 - Spells.Item.* for rune/item cooldown APIs
 
+### Raw Protocol API
+
+`Protocol` is available to ordinary scripts and operates on one complete
+plaintext game message whose first byte is the opcode. It never accepts or
+creates TCP framing, encryption, compression, counters, or socket payloads.
+
+- `Protocol.SendRaw(bytes[, requestId]) -> boolean, reason` accepts a binary
+  string or a 1-based byte array. It is bounded by the native game-message
+  limit, validates known layouts, requires a live session/action lease, and
+  uses the existing bounded session-aware game packet queue.
+- `Protocol.ParseIncoming(bytes[, options]) -> packet|nil, reason` and
+  `Protocol.ParseOutgoing(bytes[, options]) -> packet|nil, reason` use the
+  active profile by default. Options may specify `profile = "cipsoft860" |
+  "legacy" | "current"`, `include_raw`, and `raw_format = "string" |
+  "bytes"`. Unknown opcodes return an undecoded descriptor rather than a
+  guessed layout.
+- `Protocol.NewReader(bytes) -> reader|nil, reason` exposes bounds-checked
+  signed/unsigned 8/16/32/64-bit, boolean, string, blob, position, varint,
+  remaining-byte, and cursor operations.
+- `Protocol.NewWriter([capacity]) -> writer|nil, reason` exposes the matching
+  bounded write operations plus `Bytes([rawFormat])` and `Size()`.
+- Reader methods (call with `:`; failures return `nil, reason` and do not raise):
+  `ReadU8/ReadU16/ReadU32/ReadU64/ReadI8/ReadI16/ReadI32/ReadI64/ReadVarint()
+  -> integer|nil, reason` (an unsigned value above the Lua integer range is a
+  float), `ReadBoolean() -> boolean|nil, reason`,
+  `ReadString([maxLength]) -> string|nil, reason` (default 65535),
+  `ReadBlob(length) -> string|nil, reason`,
+  `ReadPosition() -> Position|nil, reason`,
+  `ReadRemaining([rawFormat]) -> string|integer[]|nil, reason`,
+  `Remaining() -> integer`, and `Position() -> integer` (current offset).
+- Writer methods return `ok: boolean, reason: string`:
+  `WriteU8/WriteU16/WriteU32/WriteU64/WriteI8/WriteI16/WriteI32/WriteI64(value:
+  integer)`, `WriteVarint(value: integer)`, `WriteBoolean(value: boolean)`,
+  `WriteString(value: string)`, `WriteBlob(bytes: string|integer[])`, and
+  `WritePosition(position: Position)`. `Bytes([rawFormat]) -> string|integer[]|nil, reason`
+  and `Size() -> integer` read the written message. `rawFormat` is `"string"`
+  (default) or `"bytes"`.
+
+Codec failures return stable lowercase reasons. `SendRaw` returns queue
+acceptance, not server acceptance.
+
 ### Native Events API
 
 Use the high-level `Hotkeys`, `Cavebot`, and proxy APIs when one matches the
@@ -3039,7 +4238,7 @@ registrations:
 - `Events.GetScheduledEvents() -> string[]` returns this script's pending IDs.
 - `Events.CancelScheduledEvent(eventId) -> boolean` cancels a pending callback.
 - `Events.RegisterKeyEvent(options) -> string` registers a key callback and returns its opaque registration ID; use `Hotkeys.RegisterCombo` for normal combinations.
-- `Events.RegisterPacketEvent(options) -> string` accepts `id`, `packet_id` (one opcode or an array), `callback`, and optional `incoming` (default `true`), then returns its opaque registration ID. For exactly one incoming `GAME_SERVER_TEXT_MESSAGE` opcode, a 1-1024-byte `message_contains` value adds a native literal substring filter before any per-packet Lua table or coroutine is allocated; optional `message_case_sensitive` defaults to `true`, and `false` uses ASCII case folding.
+- `Events.RegisterPacketEvent(options) -> string` accepts `id`, `packet_id` (one opcode or an array), `callback`, and optional `incoming` (default `true`), `decode` (default `true`), `include_raw` (default `false`), and `raw_format = "string" | "bytes"` (default `"string"`), then returns its opaque registration ID. For exactly one incoming `GAME_SERVER_TEXT_MESSAGE` opcode, a 1-1024-byte `message_contains` value adds a native literal substring filter; optional `message_case_sensitive` defaults to `true`, and `false` uses ASCII case folding.
 - `Events.RegisterWalkerEvent(eventId, callback) -> integer|nil` returns a function reference for singular unregistration.
 - `Events.UnregisterKeyEvent(registrationId)`, `UnregisterPacketEvent(registrationId)`, and `UnregisterWalkerEvent(functionRef)` return booleans. Pass the exact opaque value returned at registration. A stale or foreign ID returns `false` and cannot remove another script's callback.
 - `Events.UnregisterAllKeyEvents()`, `UnregisterAllPacketEvents()`, and `UnregisterAllWalkerEvents()` remove this script's registrations.
@@ -3059,14 +4258,26 @@ registrations:
 - `packet_id: integer|integer[]` (required byte opcode or non-empty array);
 - `callback: function(packet: PacketEventPayload)` (required);
 - `incoming?: boolean` (default `true`);
+- `decode?: boolean` (default `true`);
+- `include_raw?: boolean` (default `false`);
+- `raw_format?: "string"|"bytes"` (default `"string"`);
 - `message_contains?: string` (1..1024 bytes; allowed only for exactly one
   incoming text-message opcode);
 - `message_case_sensitive?: boolean` (default `true`; valid only with
   `message_contains`).
 
-Every incoming and outgoing callback receives `opcode: integer`. Only the
-following additional payload fields are decoded. Field names are exact and
-case-sensitive:
+Every incoming and outgoing callback receives `opcode`, `canonical_name`,
+`direction`, `stage`, `sequence`, `session_generation`, `decoded`,
+`decode_error`, and a nested `fields` table. Recognized fields are also copied
+to legacy top-level aliases. Numbers and booleans are pushed as native Lua
+values. `raw` exists only when `include_raw = true`.
+
+The hook checks fixed per-direction/per-opcode interest before allocating or
+copying bytes. A matching packet is decoded at most once and that immutable
+decode tree is shared by all matching subscribers. Lua tables and callbacks are
+created later on the bounded game-thread Lua tick; packet events are never used
+as gameplay-state caches.
+Field names are exact and case-sensitive:
 
 - Incoming `GAME_SERVER_TEXT_MESSAGE`:
   `{ opcode, message: string, message_class: integer }`.
@@ -3106,7 +4317,8 @@ case-sensitive:
   full_kills_left_in_week: integer, full_kills_progress_in_month: integer,
   full_kills_left_in_month: integer,
   remaining_skull_time_in_days: integer }`.
-- Any other incoming opcode currently receives only `{ opcode: integer }`.
+- A known incoming opcode without a verified decoder receives metadata plus an
+  empty `fields` table, `decoded = false`, and a stable `decode_error`.
 - Outgoing auto-walk:
   `{ opcode, path_count: integer, path: integer[] }`.
 - Outgoing directional walk and stop packets contain only `{ opcode }`.
@@ -3134,7 +4346,9 @@ case-sensitive:
   `message`, with optional `receiver` or `channel_id` as appropriate.
 - Outgoing attack:
   `{ opcode, target_id: integer, sequence?: integer }`.
-- Any other outgoing opcode receives only `{ opcode: integer }`.
+- Every canonical outgoing opcode has an explicit central decoder path.
+  Profile-dependent or metadata-dependent layouts fail closed with
+  `decoded = false` when the required profile or item metadata is unavailable.
 
 Fixed-layout outgoing decoders validate the exact protocol payload size first.
 They accept the payload itself, one explicit trailing NUL, or the bounded
@@ -3147,8 +4361,8 @@ opcode mismatch, malformed packet, or unknown layout deliberately falls back to
 the fields that were safe to decode, usually just `opcode`, instead of
 manufacturing zero-valued action data.
 
-`IncomingOpcodeOnlyPacket = { opcode: integer }` names the fallback incoming
-record used by Appendix A. `OutgoingOpcodeOnlyPacket` has the same shape.
+`IncomingOpcodeOnlyPacket` and `OutgoingOpcodeOnlyPacket` name fallback records
+that guarantee only `opcode`.
 `IncomingPacketPayload`, `OutgoingPacketPayload`, and `PacketEventPayload` name
 the corresponding decoded-record unions above.
 
@@ -3185,14 +4399,47 @@ PacketEventProxyOptions = {
     packet_id: integer|integer[],
     incoming?: boolean,
     message_contains?: string,
-    message_case_sensitive?: boolean
+    message_case_sensitive?: boolean,
+    decode?: boolean,
+    include_raw?: boolean,
+    raw_format?: "string"|"bytes"
 }
 ```
 
 At least one of `name` or `id` is required. Native text filtering retains the
 same restrictions as `Events.RegisterPacketEvent`.
 
-Named incoming proxies, all using `OnReceive(proxy, packet)`, are:
+`event_proxies.lua` contains an explicit, documented proxy type for every
+canonical incoming and outgoing opcode, including the current and legacy Store
+profiles. Incoming types use `<Name>PacketProxy`; outgoing types use
+`Client<Name>PacketProxy`. Direction-prefixed compatibility aliases remain
+available as `Incoming<CanonicalName>PacketProxy` and
+`Outgoing<CanonicalName>PacketProxy`. The
+`IncomingPacketProxies.<CanonicalName>` and
+`OutgoingPacketProxies.<CanonicalName>` namespaces reference those same types.
+Every named constructor accepts `nameOrOptions`, fixes its direction and opcode,
+and retains the base proxy's decode and raw-byte options.
+
+`LifecycleEventProxy:New(name)` combines the canonical incoming death and
+enter-world events into three mutually exclusive callbacks: `OnDeath`,
+`OnReconnect`, and `OnLoginAfterDeath`. Its initial `Self.IsOnline()` and
+`Self.IsAlive()` snapshot establishes a baseline without emitting a callback.
+The first login observed after construction is therefore not a reconnect when
+the script started offline. A death always takes precedence, so its next
+enter-world event emits only `OnLoginAfterDeath`, never both login callbacks.
+`Unregister()` removes both packet registrations.
+
+```text
+PlayerLifecycleEvent = {
+    kind: "death"|"reconnect"|"login_after_death",
+    online: boolean,
+    alive: boolean,
+    previousOnline: boolean,
+    previousAlive: boolean
+}
+```
+
+The following historical convenience names remain available:
 
 - `TextMessagePacketProxy`
 - `TalkPacketProxy`
@@ -3270,6 +4517,7 @@ High-level cavebot orchestration wrappers over Walker and Lure Manager feature t
 Primary API:
 - Cavebot.Save(path, features?)
 - Cavebot.Load(path, features?)
+- Cavebot.GetAvailableWaypoints()
 - Cavebot.SetEnabled(enabled)
 - Cavebot.Enable()
 - Cavebot.Disable()
@@ -4289,8 +5537,9 @@ old scripts and omitted flags preserve their previous behavior.
 | Game.UseWithItemFromFloorToContainer | floorPosition: GamePosition, fromItemId: integer (1..65535), toContainerNumber: integer (0..255), toSlotPosition: integer (0..255), toItemId: integer (1..65535) | boolean | Use floor item on container item. |
 | Game.UseItemWithFromHotkeyOnContainerItem | fromItemId: integer (1..65535), toContainerNumber: integer (0..255), toSlotPosition: integer (0..255), toItemId: integer (1..65535) | boolean | Use hotkey item on container item. |
 | Game.UseItemWithFromHotkeyOnEquipmentItem | fromItemId: integer (1..65535), toEquipmentSlot: integer (1..10), toItemId: integer (1..65535) | boolean | Use hotkey item on equipment. |
+| Game.UseItemWithFromFloorOnEquipmentItem | floorPosition: GamePosition, fromItemId: integer (1..65535), fromStackPosition: integer (0..255), toEquipmentSlot: integer (1..10), toItemId: integer (1..65535) | boolean | Use floor item (for example an imbuing shrine) on equipment. |
 | Game.CancelWalkForSafetyBoundary | none | boolean | Cancel walking for safety; native result. |
-| Game.QuickLootNearbyTiles | none | boolean | Quick loot nearby; x64 only. |
+| Game.QuickLootNearbyTiles | none | boolean | Quick loot nearby on verified x64/x86 clients. |
 | Game.CastCrossHairSpell | spellWords: string, toPosition: GamePosition, creatureId: integer (0..4294967295) | boolean | Cast crosshair spell; x64 only. |
 
 ### Tactics and combat patterns
@@ -4332,6 +5581,10 @@ monster names. Rotate direction is 0 north, 1 east, 2 south, 3 west.
 Creature and map results are detached snapshots. SetClientVersion accepts
 only digits and dots, at most 32 characters, while offline.
 
+`IncomingPacketInjectionStatus = { ready: boolean, shuttingDown: boolean,
+sessionGeneration: integer, queued: integer, submitted: integer,
+processed: integer, failures: integer, lastFailure: string }`.
+
 | Function | Arguments | Returns | Meaning |
 | --- | --- | --- | --- |
 | Game.GetSelfCreature | none | GameCreatureSnapshot or nil | Local player snapshot. |
@@ -4347,6 +5600,154 @@ only digits and dots, at most 32 characters, while offline.
 | Game.DumpSpellsInfoToJsonFile | none | boolean | Write spell information to product data. |
 | Game.UpdateMapTilesCached | none | boolean | Refresh cached map tiles. |
 | Game.PrintMessageInChannel | channelId: integer (0..255), messagePosition: integer (0..2), message: string, messageSender: string, textColor: table, senderLevel?: integer (0..65535) | boolean | Add local channel message. Color is {r?: integer (0..255), g?: integer (0..255), b?: integer (0..255), a?: integer (0..255)}; missing channels ignore the call. |
+| Game.IsReachable | fromX, fromY, fromZ, toX, toY, toZ: integer (x/y 0..65535, z 0..15) | boolean | Whether the destination is reachable from the source. |
+| Game.IsShootable | fromX, fromY, fromZ, toX, toY, toZ: integer (x/y 0..65535, z 0..15) | boolean | Whether the destination is shootable from the source. |
+| Game.PrintMessageOnScreen | message: string, color: {r?, g?, b?, a?: integer} (omitted color fields default to 255), position: integer (`PrintMessagePosition`) | nil | Draws a local on-screen message. |
+
+### Typed protocol actions
+
+These native functions have no core-Lua declaration, so Appendix A does not
+list them. Each validates its arguments, raises a Lua error for a wrong type or
+out-of-range width, and otherwise returns `accepted: boolean, reason: string`
+from the bounded session-aware game-action queue. `accepted` means queued, not
+that the server applied the action. Collection arguments are limited to 4096
+entries. Integer widths are unsigned: u8 0..255, u16 0..65535, u32
+0..4294967295.
+
+```text
+ProtocolPayload = string | integer[]  -- binary string or 1-based byte array (each 0..255)
+OutfitAppearance = { lookType: integer, head: integer, body: integer, legs: integer, feet: integer, addons: integer }  -- lookType u16, others u8
+MountAppearance = { lookType: integer, head: integer, body: integer, legs: integer, feet: integer }  -- lookType u16, others u8
+AimAtTargetEntry = { spellId: integer, state: integer }  -- u16, u8
+ObjectInfoEntry = { id: integer, data: integer }  -- u16, u8
+PartyAnalyzerPrice = { itemId: integer, price: integer }  -- u16, 0..2^63-1
+CharacterTradeItem = { itemId: integer, hasSubtype?: boolean, subtype?: integer }  -- u16, default false, u8
+CharacterTradeConfigurationRequest = {
+    action: integer,          -- u8
+    firstValue?: integer,     -- u32, default 0
+    secondValue?: integer,    -- u32, default 0
+    sourceItems?: CharacterTradeItem[],
+    targetItems?: CharacterTradeItem[],
+    storeItems?: integer[]    -- u16 item IDs
+}
+FriendSystemRequest = {
+    state: integer,           -- u8
+    currentPayload: boolean,
+    identifier?: integer,     -- u32, default 0
+    value?: integer,          -- u8, default 0
+    text?: string,
+    values?: integer[]        -- exactly four u8 values when present
+}
+HighscoresRequest = {
+    type: integer, category: integer,          -- u8
+    vocation: integer,                         -- u32
+    world: string,
+    worldCategory: integer, battleEyeWorldType: integer, -- u8
+    page?: integer,                            -- u16, default 1
+    entriesPerPage?: integer                   -- u8, default 5
+}
+ExivaRestrictionsRequest = {
+    allowAll: integer, allowOwnGuild: integer, allowOwnParty: integer,
+    allowVipList: integer, allowPlayerWhitelist: integer,
+    allowGuildWhitelist: integer,             -- all u8
+    addedPlayers?: string[], removedPlayers?: string[],
+    addedGuilds?: string[], removedGuilds?: string[]
+}
+WeaponProficiencyRequest = {
+    action: integer,                           -- u8
+    weaponId?: integer,                        -- u16, default 0
+    officialPayload?: boolean,                 -- default false
+    perks?: { level: integer, perkIndex: integer }[],  -- u8, u8
+    officialValues?: integer[]                 -- exactly three u8 values when present
+}
+```
+
+| Function | Arguments | Returns | Meaning |
+| --- | --- | --- | --- |
+| Game.SendLogoutPacket | none | boolean, string | Game-protocol logout message; login transport is unchanged. |
+| Game.StopAutoWalkPacket | none | boolean, string | Stop auto-walk. |
+| Game.CancelAttackAndFollowPacket | none | boolean, string | Cancel attack and follow. |
+| Game.WalkPacket | direction: integer (0..7) | boolean, string | One protocol walk step. |
+| Game.TurnPacket | direction: integer (0..3) | boolean, string | Turn north/east/south/west. |
+| Game.AutoWalkPacket | directions: integer[] | boolean, string | Bounded validated auto-walk path. |
+| Game.AttackById | creatureId: integer (u32) | boolean, string | Attack a creature. |
+| Game.FollowById | creatureId: integer (u32) | boolean, string | Follow a creature. |
+| Game.LookAtPacket | object: ObjectReference | boolean, string | Look at an object. |
+| Game.LookInBattleList | creatureId: integer (u32) | boolean, string | Look at a battle-list creature. |
+| Game.AimAtTarget | spells: AimAtTargetEntry[] | boolean, string | Spell targeting states. |
+| Game.SayPacket | type: integer (u8), text: string, receiver?: string, channelId?: integer (u16) | boolean, string | Fully typed speech message. |
+| Game.CrossHairSpellPacket | text: string, target: Position | boolean, string | Cross-hair spell message. |
+| Game.InviteToPartyById | creatureId: integer (u32) | boolean, string | Party invitation. |
+| Game.JoinPartyById | creatureId: integer (u32) | boolean, string | Join a party. |
+| Game.RevokePartyInviteById | creatureId: integer (u32) | boolean, string | Revoke a party invitation. |
+| Game.PassPartyLeadershipById | creatureId: integer (u32) | boolean, string | Pass party leadership. |
+| Game.LeavePartyPacket | none | boolean, string | Leave the party. |
+| Game.SetSharedPartyExperiencePacket | enabled: boolean | boolean, string | Shared party experience. |
+| Game.JoinAggression | creatureId: integer (u32) | boolean, string | Join aggression. |
+| Game.PartyAnalyzerAction | action: integer (u8), prices?: PartyAnalyzerPrice[] | boolean, string | Party-analyzer action. |
+| Game.RequestTradePacket | object: ObjectReference, playerId: integer (u32) | boolean, string | Request a trade. |
+| Game.LookInTradePacket | counterOffer: boolean, index: integer (u8) | boolean, string | Inspect a trade offer item. |
+| Game.AcceptTradePacket | none | boolean, string | Accept the trade. |
+| Game.CloseTradePacket | none | boolean, string | Close the trade. |
+| Game.SubmitTextWindow | windowId: integer (u32), text: string | boolean, string | Text-window response. |
+| Game.SubmitHouseWindow | doorId: integer (u8), windowId: integer (u32), text: string | boolean, string | House-window response. |
+| Game.InspectPlayer | action: integer (u8), targetId?: integer (u32) | boolean, string | Player inspection action. |
+| Game.InspectObjectAt | position: Position | boolean, string | Inspect the object at a map position. |
+| Game.InspectObjectById | inspectionType: integer (u8), itemId: integer (u16), itemCountOrUnknown: integer (u8) | boolean, string | Inspect an object by ID. |
+| Game.ReportBug | category: integer (u8), message: string, position?: Position | boolean, string | Bug report. |
+| Game.ReportRuleViolation | reportType: integer (u8), reason: integer (u8), target: string, comment: string, translation?: string, statementId?: integer (u32) | boolean, string | Rule-violation report. |
+| Game.RequestHighscores | request: HighscoresRequest | boolean, string | Highscores request. |
+| Game.RequestObjectInfo | objects: ObjectInfoEntry[] | boolean, string | Object-info request list. |
+| Game.RequestCyclopediaCharacterInfo | characterId: integer (u32), informationType: integer (u8), entriesPerPage?: integer (u16), page?: integer (u16) | boolean, string | Cyclopedia character info. |
+| Game.SetCyclopediaMonsterTracker | raceId: integer (u16), trackerButtonType: integer (u8) | boolean, string | Cyclopedia monster tracker. |
+| Game.CyclopediaHouseAuction | action: integer (u8), houseId?: integer (u32), timestamp?: integer (u32), name?: string, bid?: integer (>= 0) | boolean, string | Cyclopedia house auction. |
+| Game.LeaderFinderAction | action: integer (u8), memberId?: integer (u32), memberStatus?: integer (u8), createPayload?: ProtocolPayload | boolean, string | Leader-finder action. |
+| Game.MemberFinderAction | action: integer (u8), leaderId?: integer (u32) | boolean, string | Member-finder action. |
+| Game.FriendSystemAction | request: FriendSystemRequest | boolean, string | Friend-system action. |
+| Game.SetExivaRestrictions | request: ExivaRestrictionsRequest | boolean, string | Exiva restrictions. |
+| Game.CharacterTradeConfigurationAction | request: CharacterTradeConfigurationRequest | boolean, string | Character-trade configuration. |
+| Game.WeaponProficiencyAction | request: WeaponProficiencyRequest | boolean, string | Weapon-proficiency action. |
+| Game.SetFightModesPacket | fightMode: integer (u8), chaseMode: integer (u8), secureMode: integer (u8), hasExpertPvpMode: boolean, pvpMode?: integer (u8) | boolean, string | Full fight-mode message. |
+| Game.SetFightModesTacticsPacket | chaseMode: integer (u8), secureMode: integer (u8), pvpMode: integer (u8) | boolean, string | Tactics-only fight-mode message. |
+| Game.SetClientOptions | firstOption: integer (u8), secondOption: integer (u8) | boolean, string | Client-option bytes. |
+| Game.SetMountedPacket | mounted: boolean | boolean, string | Mount or dismount. |
+| Game.SetOutfitCurrentPacket | outfit: OutfitAppearance, mount: MountAppearance, setMount: boolean, familiarLookType: integer (u16), mountRandomized: boolean | boolean, string | Current-client outfit layout. |
+| Game.SetOutfitLegacyPacket | outfit: OutfitAppearance, mountLookType: integer (u16) | boolean, string | Legacy outfit layout. |
+| Game.SetOutfitOtcrPacket | outfit: OutfitAppearance, mount: MountAppearance, setMount: boolean, familiarLookType: integer (u16), mountRandomized: boolean, wing: integer (u16), aura: integer (u16), effect: integer (u16), shader: string | boolean, string | OTCR outfit layout. |
+| Game.SetOutfitShowOffPacket | outfit: OutfitAppearance, socket: ObjectReference, mount: MountAppearance, direction: integer (u8), podiumVisible: boolean | boolean, string | Show-off podium outfit layout. |
+| Game.SetOutfitTryPacket | outfit: OutfitAppearance, rawValue: integer (u32) | boolean, string | Outfit-try layout. |
+| Game.SetMonsterPodium | monsterRaceId: integer (u32), podium: ObjectReference, direction: integer (u8), podiumVisible: boolean, monsterVisible: boolean | boolean, string | Monster podium. |
+| Game.SetHirelingName | name: string, firstValue: integer (u32), secondValue: integer (u32) | boolean, string | Hireling name. |
+| Game.SetVocation | vocation: integer (u8) | boolean, string | Vocation selection. |
+| Game.StartOfflineTraining | selection: integer (u8) | boolean, string | Offline-training selection. |
+| ChatChannel.RequestList | none | boolean, string | Request the channel list. |
+| ChatChannel.Open | channelId: integer (u16) | boolean, string | Open a channel. |
+| ChatChannel.Close | channelId: integer (u16) | boolean, string | Close a channel. |
+| ChatChannel.OpenPrivate | receiver: string | boolean, string | Open a private channel. |
+| ChatChannel.CloseNPC | none | boolean, string | Close the NPC channel. |
+| ChatChannel.Invite | name: string, channelId?: integer (u16) | boolean, string | Invite to a channel. |
+| ChatChannel.Exclude | name: string, channelId?: integer (u16) | boolean, string | Exclude from a channel. |
+| ChatChannel.EditGuildMessage | message: string | boolean, string | Edit the guild message. |
+| Vip.Add | name: string | boolean, string | Add a VIP. |
+| Vip.Remove | guid: integer (u32) | boolean, string | Remove a VIP. |
+| Vip.Edit | guid: integer (u32), description: string, icon: integer (u32), notify: boolean, groupIds: integer[] (u8) | boolean, string | Edit a VIP. |
+| Vip.AddGroup | groupName: string | boolean, string | Add a VIP group. |
+| Vip.EditGroup | groupId: integer (u8), groupName: string | boolean, string | Rename a VIP group. |
+| Vip.RemoveGroup | groupId: integer (u8) | boolean, string | Remove a VIP group. |
+| Map.Teleport | position: Position | boolean, string | Teleport request to a validated position. |
+| Map.OpenParentContainer | position: Position | boolean, string | Open the parent container. |
+| Map.CyclopediaAction | action: integer (u8), firstValue?: integer (u16), secondValue?: integer (u32) | boolean, string | Cyclopedia map action. |
+| Container.Update | containerId: integer (u8) | boolean, string | Container update request. |
+| Container.Action | firstValue: integer (u8), action: integer (u8), actionData: ProtocolPayload | boolean, string | Bounded container action. |
+| Container.CollectRewardChest | object: ObjectReference | boolean, string | Collect a reward chest. |
+| Container.ConfigureShowOffSocket | object: ObjectReference | boolean, string | Configure a show-off socket. |
+| Container.GetTextForReport | object: ObjectReference | boolean, string | Request reportable object text (a network request). |
+| Container.RotateItem | object: ObjectReference | boolean, string | Rotate an item. |
+| Container.WrapItem | object: ObjectReference | boolean, string | Wrap or unwrap an item. |
+| NPCTrade.Look | itemId: integer (u16), count: integer (u8) | boolean, string | Look at an NPC-shop item. |
+| NPCTrade.Close | none | boolean, string | Close the NPC shop. |
+| ModalDialog.SendAnswer | windowId: integer (u32), buttonId: integer (u8), choiceId: integer (u8) | boolean, string | Modal-window answer. |
+
 ### Extended Walker Lua API
 
 All route indices are one-based. Auto Explore and combat position arguments use x and y from 1 to 65535 and z from 0 to 15. A boolean mutation result is false when Walker is unavailable or the underlying C++ operation refuses the change. Invalid argument types and ranges raise a Lua error. The same methods are available through Engine.Walker.
@@ -4411,15 +5812,38 @@ Recorder modes are Add=0, Replace=1, Insert=2. Recorder directions are NorthWest
 ## Appendix A: Public Core Lua API Index (Auto-Generated)
 Generated from `docs/Scripts/core`. It intentionally excludes local helpers, compatibility aliases, raw bindings, protocol details, and API-surface bootstrap internals. Use the canonical names below; if a function is absent, treat it as unavailable.
 
+### bestiary.lua
+- `Bestiary.AssignCharm(charmId: integer, raceId: integer) -> boolean, string`
+- `Bestiary.ClearCharm(charmId: integer) -> boolean, string`
+- `Bestiary.GetCapabilities() -> table<string, boolean>`
+- `Bestiary.GetState() -> BestiaryState|nil, string`
+- `Bestiary.IsAvailable() -> boolean, string`
+- `Bestiary.RequestCreaturesByIds(raceIds: integer[]) -> boolean, string`
+- `Bestiary.RequestCreaturesByName(name: string) -> boolean, string`
+- `Bestiary.RequestMonsterData(raceId: integer) -> boolean, string`
+- `Bestiary.RequestRaces() -> boolean, string`
+- `Bestiary.ResetCharms() -> boolean, string`
+- `Bestiary.UnlockCharm(charmId: integer) -> boolean, string`
+
+### bosstiary.lua
+- `Bosstiary.EditSlot(slotId: integer, bossId: integer) -> boolean, string`
+- `Bosstiary.GetCapabilities() -> table<string, boolean>`
+- `Bosstiary.GetState() -> BosstiaryState|nil, string`
+- `Bosstiary.IsAvailable() -> boolean`
+- `Bosstiary.Open() -> boolean, string`
+- `Bosstiary.OpenSlots() -> boolean, string`
+- `Bosstiary.SelectDifficulty(bossId: integer, action: integer, selection?: integer) -> boolean, string`
+
 ### cavebot.lua
 - `Cavebot.Defer(timeoutMs: integer) -> CavebotDeferredHandle`
-- `Cavebot.Disable() -> nil`
-- `Cavebot.DisableLure() -> nil`
-- `Cavebot.Enable() -> nil`
-- `Cavebot.EnableLure() -> nil`
+- `Cavebot.Disable() -> boolean`
+- `Cavebot.DisableLure() -> boolean`
+- `Cavebot.Enable() -> boolean`
+- `Cavebot.EnableLure() -> boolean`
+- `Cavebot.GetAvailableWaypoints() -> CavebotWaypointFile[]`
 - `Cavebot.GetStatus() -> CavebotStatus`
-- `Cavebot.GoTo(labelName: string) -> nil`
-- `Cavebot.GoToLabel(labelName: string) -> nil`
+- `Cavebot.GoTo(labelName: string) -> boolean`
+- `Cavebot.GoToLabel(labelName: string) -> boolean`
 - `Cavebot.InterceptAction(callback: function(actionName: string)) -> integer|nil`
 - `Cavebot.InterceptLabel(callback: function(labelName: string)) -> integer|nil`
 - `Cavebot.IsEnabled() -> boolean`
@@ -4456,7 +5880,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Cavebot.Lure.RemoveSetting(index: integer) -> boolean`
 - `Cavebot.Lure.SetAttackWhileLuring(enabled: boolean) -> boolean`
 - `Cavebot.Lure.SetConsiderOnlyReachable(enabled: boolean) -> boolean`
-- `Cavebot.Lure.SetEnabled(enabled: boolean) -> nil`
+- `Cavebot.Lure.SetEnabled(enabled: boolean) -> boolean`
 - `Cavebot.Lure.SetForceLure(enabled: boolean) -> boolean`
 - `Cavebot.Lure.SetIgnoringMonsters(enabled: boolean) -> boolean`
 - `Cavebot.Lure.SetKitingCloseMonsterCount(count: integer) -> boolean`
@@ -4487,9 +5911,9 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Cavebot.RegisterEvent(eventId: integer, callback: WalkerEventCallback) -> integer|nil`
 - `Cavebot.Resume() -> nil`
 - `Cavebot.Save(path: string, features?: CavebotBundleFeatureSelection) -> boolean, string`
-- `Cavebot.SetEnabled(enabled: boolean) -> nil`
+- `Cavebot.SetEnabled(enabled: boolean) -> boolean`
 - `Cavebot.SetEnginesEnabled(walkerEnabled: boolean, lureEnabled: boolean) -> CavebotStatus`
-- `Cavebot.SetLureEnabled(enabled: boolean) -> nil`
+- `Cavebot.SetLureEnabled(enabled: boolean) -> boolean`
 - `Cavebot.UnregisterAllEvents() -> boolean`
 - `Cavebot.Walker.AddAutoExploreConnector(connector?: WalkerAutoExploreConnectorInput) -> integer|string|false`
 - `Cavebot.Walker.AddSpecialArea(area: WalkerSpecialAreaInput) -> integer|string|false`
@@ -4545,7 +5969,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Cavebot.Walker.GetWaypoints() -> WalkerWaypoint[]`
 - `Cavebot.Walker.GetWaypointSuppliesChecker(index: number) -> WalkerSuppliesChecker|nil`
 - `Cavebot.Walker.GetWaypointTypeName(waypointType: integer) -> string`
-- `Cavebot.Walker.GoTo(labelName: string) -> nil`
+- `Cavebot.Walker.GoTo(labelName: string) -> boolean`
 - `Cavebot.Walker.HasActiveAutoExploreTransition() -> boolean`
 - `Cavebot.Walker.HasLuaPauseOwnedByScript() -> boolean`
 - `Cavebot.Walker.IncrementWaypointIndex(resetLureRuntimeOnSelectionChange?: boolean) -> boolean`
@@ -4581,7 +6005,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Cavebot.Walker.SetCombatDeadEndCheckDistance(distance: integer) -> boolean`
 - `Cavebot.Walker.SetDebugHud(enabled: boolean) -> boolean`
 - `Cavebot.Walker.SetDistanceBetweenWaypoints(distance: integer) -> boolean`
-- `Cavebot.Walker.SetEnabled(enabled: boolean) -> nil`
+- `Cavebot.Walker.SetEnabled(enabled: boolean) -> boolean`
 - `Cavebot.Walker.SetLeaveLureOnPlayer(enabled: boolean) -> boolean`
 - `Cavebot.Walker.SetLeaveLurePlayerMode(mode: integer) -> boolean`
 - `Cavebot.Walker.SetLeaveLurePlayerNames(playerNames: string) -> boolean`
@@ -4643,8 +6067,14 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `ChatChannelStorage.ToNameLookupTable() -> table<string, ChatChannelRecord>`
 
 ### client.lua
+- `Client.GetFPS() -> number|nil`
+- `Client.GetIncomingPacketInjectionStatus() -> IncomingPacketInjectionStatus`
 - `Client.GetPing() -> integer|nil`
+- `Client.InjectIncomingPacket(bytes: integer[]) -> boolean, string`
 - `Client.IsConnectionStable() -> boolean`
+- `Client.OpenSyntheticContainer(containerId: integer, containerItemId: integer, name: string, itemIds: integer[]) -> boolean, string`
+- `Client.ShowCreatureSay(name: string, message: string, offsetX?: integer, offsetY?: integer, level?: integer) -> boolean, string`
+- `Client.ShowMagicEffect(effectId: integer, offsetX?: integer, offsetY?: integer) -> boolean, string`
 
 ### container.lua
 - `Container.FindItem(containerNumber: integer, itemId: integer, tierLevel?: integer) -> ContainerFindResult|nil`
@@ -4748,6 +6178,14 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Creatures.GetVisibleNpcs() -> Creature[]`
 - `Creatures.GetVisiblePlayers() -> Creature[]`
 - `Creatures.IsCreatureOnScreen(creatureId: integer, xRelativeDistance?: integer, yRelativeDistance?: integer, multifloor?: boolean) -> boolean`
+
+### daily_rewards.lua
+- `DailyRewards.Collect(target: integer, selections: DailyRewardSelection[]) -> boolean, string`
+- `DailyRewards.GetCapabilities() -> table<string, boolean>`
+- `DailyRewards.GetState() -> DailyRewardsState|nil, string`
+- `DailyRewards.IsAvailable() -> boolean, string`
+- `DailyRewards.OpenWall() -> boolean, string`
+- `DailyRewards.RequestHistory() -> boolean, string`
 
 ### engine.lua
 - `Engine.Alarms.Disable(alarmId: integer) -> boolean`
@@ -4886,6 +6324,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Engine.Delays.GetAttackCreatureDelay() -> integer`
 - `Engine.Delays.GetAttackItemDelay() -> integer`
 - `Engine.Delays.GetAttackSpellDelay() -> integer`
+- `Engine.Delays.GetAutoFollowDelay() -> integer`
 - `Engine.Delays.GetConnectionStabilityCheckEnabled() -> boolean`
 - `Engine.Delays.GetDashDelay() -> integer`
 - `Engine.Delays.GetDropItemDelay() -> integer`
@@ -4916,6 +6355,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Engine.Delays.SetAttackCreatureDelay(value: integer) -> boolean`
 - `Engine.Delays.SetAttackItemDelay(value: integer) -> boolean`
 - `Engine.Delays.SetAttackSpellDelay(value: integer) -> boolean`
+- `Engine.Delays.SetAutoFollowDelay(value: integer) -> boolean`
 - `Engine.Delays.SetConnectionStabilityCheckEnabled(value: boolean) -> boolean`
 - `Engine.Delays.SetDashDelay(value: integer) -> boolean`
 - `Engine.Delays.SetDropItemDelay(value: integer) -> boolean`
@@ -5207,7 +6647,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Engine.Lure.RemoveSetting(index: integer) -> boolean`
 - `Engine.Lure.SetAttackWhileLuring(enabled: boolean) -> boolean`
 - `Engine.Lure.SetConsiderOnlyReachable(enabled: boolean) -> boolean`
-- `Engine.Lure.SetEnabled(enabled: boolean) -> nil`
+- `Engine.Lure.SetEnabled(enabled: boolean) -> boolean`
 - `Engine.Lure.SetForceLure(enabled: boolean) -> boolean`
 - `Engine.Lure.SetIgnoringMonsters(enabled: boolean) -> boolean`
 - `Engine.Lure.SetKitingCloseMonsterCount(count: integer) -> boolean`
@@ -5263,6 +6703,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Engine.MagicShooter.SetEntryMomentumDelay(entryIndex: integer, value: integer, profile: integer|string|nil) -> boolean`
 - `Engine.MagicShooter.SetEntryMonsterCount(entryIndex: integer, value: integer, profile: integer|string|nil) -> boolean`
 - `Engine.MagicShooter.SetEntryMonsterCountCondition(entryIndex: integer, value: integer, profile: integer|string|nil) -> boolean`
+- `Engine.MagicShooter.SetEntryMonsterIgnoreList(entryIndex: integer, names: string, profile: integer|string|nil) -> boolean`
 - `Engine.MagicShooter.SetEntryMonsterNames(entryIndex: integer, names: string, profile: integer|string|nil) -> boolean`
 - `Engine.MagicShooter.SetEntryOption(entryIndex: integer, value: integer, profile: integer|string|nil) -> boolean`
 - `Engine.MagicShooter.SetEntryPatternAnchor(entryIndex: integer, value: integer, profile: integer|string|nil) -> boolean`
@@ -5451,7 +6892,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Engine.Walker.GetWaypointMode() -> integer`
 - `Engine.Walker.GetWaypoints() -> WalkerWaypoint[]`
 - `Engine.Walker.GetWaypointTypeName(waypointType: integer) -> string`
-- `Engine.Walker.GoTo(labelName: string) -> nil`
+- `Engine.Walker.GoTo(labelName: string) -> boolean`
 - `Engine.Walker.HasActiveAutoExploreTransition() -> boolean`
 - `Engine.Walker.HasLuaPauseOwnedByScript() -> boolean`
 - `Engine.Walker.IncrementWaypointIndex(resetLureRuntimeOnSelectionChange?: boolean) -> boolean`
@@ -5487,7 +6928,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Engine.Walker.SetCombatDeadEndCheckDistance(distance: integer) -> boolean`
 - `Engine.Walker.SetDebugHud(enabled: boolean) -> boolean`
 - `Engine.Walker.SetDistanceBetweenWaypoints(distance: integer) -> boolean`
-- `Engine.Walker.SetEnabled(enabled: boolean) -> nil`
+- `Engine.Walker.SetEnabled(enabled: boolean) -> boolean`
 - `Engine.Walker.SetLeaveLureOnPlayer(enabled: boolean) -> boolean`
 - `Engine.Walker.SetLeaveLurePlayerMode(mode: integer) -> boolean`
 - `Engine.Walker.SetLeaveLurePlayerNames(playerNames: string) -> boolean`
@@ -5508,18 +6949,213 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Settings.Save(path: string, features: SettingsFeatureSelection|nil) -> boolean, string`
 
 ### event_proxies.lua
+- `AddCreaturePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> AddCreaturePacketProxy`
+- `AllowBugReportPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> AllowBugReportPacketProxy`
+- `AnalyzerUpdatePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> AnalyzerUpdatePacketProxy`
+- `AttachedEffectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> AttachedEffectPacketProxy`
+- `BasicDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BasicDataPacketProxy`
 - `BattleMessageProxy:GetName() -> string`
 - `BattleMessageProxy:New(name: string) -> BattleMessageProxy`
 - `BattleMessageProxy:OnReceive(callback: function(proxy: BattleMessageProxy, message: string)) -> BattleMessageProxy`
-- `ClientAttackPacketProxy:New(name: string) -> ClientAttackPacketProxy`
-- `ClientEquipItemPacketProxy:New(name: string) -> ClientEquipItemPacketProxy`
-- `ClientLookPacketProxy:New(name: string) -> ClientLookPacketProxy`
-- `ClientMoveItemPacketProxy:New(name: string) -> ClientMoveItemPacketProxy`
-- `ClientMovementPacketProxy:New(name: string) -> ClientMovementPacketProxy`
-- `ClientTalkPacketProxy:New(name: string) -> ClientTalkPacketProxy`
-- `ClientUseItemPacketProxy:New(name: string) -> ClientUseItemPacketProxy`
-- `ClientUseItemWithPacketProxy:New(name: string) -> ClientUseItemWithPacketProxy`
-- `ClientUseOnCreaturePacketProxy:New(name: string) -> ClientUseOnCreaturePacketProxy`
+- `BestiaryCharmsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BestiaryCharmsPacketProxy`
+- `BestiaryEntryChangedPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BestiaryEntryChangedPacketProxy`
+- `BlessingWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BlessingWindowPacketProxy`
+- `BlessStatusPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BlessStatusPacketProxy`
+- `BosstiaryCooldownTimerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BosstiaryCooldownTimerPacketProxy`
+- `BosstiaryDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BosstiaryDataPacketProxy`
+- `BosstiaryEntryChangedPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> BosstiaryEntryChangedPacketProxy`
+- `CancelWalkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CancelWalkPacketProxy`
+- `ChangeInContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ChangeInContainerPacketProxy`
+- `ChangeOnMapPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ChangeOnMapPacketProxy`
+- `ChannelEventPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ChannelEventPacketProxy`
+- `ChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ChannelPacketProxy`
+- `ChannelsDialogPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ChannelsDialogPacketProxy`
+- `ClearInventoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClearInventoryPacketProxy`
+- `ClearTargetPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClearTargetPacketProxy`
+- `ClientAcceptTradePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientAcceptTradePacketProxy`
+- `ClientAddVipPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientAddVipPacketProxy`
+- `ClientAimAtTargetPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientAimAtTargetPacketProxy`
+- `ClientApplyImbuementPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientApplyImbuementPacketProxy`
+- `ClientAttackPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientAttackPacketProxy`
+- `ClientAutoWalkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientAutoWalkPacketProxy`
+- `ClientBestiarySendCreaturesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBestiarySendCreaturesPacketProxy`
+- `ClientBestiarySendMonsterDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBestiarySendMonsterDataPacketProxy`
+- `ClientBestiarySendRacesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBestiarySendRacesPacketProxy`
+- `ClientBossDifficultySelectionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBossDifficultySelectionPacketProxy`
+- `ClientBosstiarySlotPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBosstiarySlotPacketProxy`
+- `ClientBrowseFieldPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBrowseFieldPacketProxy`
+- `ClientBugReportPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBugReportPacketProxy`
+- `ClientBuyCharmRunePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBuyCharmRunePacketProxy`
+- `ClientBuyFromShopPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBuyFromShopPacketProxy`
+- `ClientBuyStoreOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientBuyStoreOfferPacketProxy`
+- `ClientCancelAttackAndFollowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCancelAttackAndFollowPacketProxy`
+- `ClientChannelExcludePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientChannelExcludePacketProxy`
+- `ClientChannelInvitePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientChannelInvitePacketProxy`
+- `ClientCharacterTradeConfigurationActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCharacterTradeConfigurationActionPacketProxy`
+- `ClientCheckPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCheckPacketProxy`
+- `ClientClearImbuementPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientClearImbuementPacketProxy`
+- `ClientClientCheckPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientClientCheckPacketProxy`
+- `ClientClientDetailsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientClientDetailsPacketProxy`
+- `ClientCloseChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseChannelPacketProxy`
+- `ClientCloseContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseContainerPacketProxy`
+- `ClientCloseDepotSearchPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseDepotSearchPacketProxy`
+- `ClientCloseImbuementWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseImbuementWindowPacketProxy`
+- `ClientCloseNpcChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseNpcChannelPacketProxy`
+- `ClientCloseShopPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseShopPacketProxy`
+- `ClientCloseTradePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCloseTradePacketProxy`
+- `ClientCollectDailyRewardPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCollectDailyRewardPacketProxy`
+- `ClientConfigureShowOffSocketPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientConfigureShowOffSocketPacketProxy`
+- `ClientContainerActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientContainerActionPacketProxy`
+- `ClientCreatePrivateChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCreatePrivateChannelPacketProxy`
+- `ClientCurrentStoreBuyStoreOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreBuyStoreOfferPacketProxy`
+- `ClientCurrentStoreGetOfferDescriptionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreGetOfferDescriptionPacketProxy`
+- `ClientCurrentStoreGetTransactionDetailsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreGetTransactionDetailsPacketProxy`
+- `ClientCurrentStoreGetTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreGetTransactionHistoryPacketProxy`
+- `ClientCurrentStoreOpenTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreOpenTransactionHistoryPacketProxy`
+- `ClientCurrentStoreRequestStoreCategoriesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreRequestStoreCategoriesPacketProxy`
+- `ClientCurrentStoreRequestStoreOffersPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreRequestStoreOffersPacketProxy`
+- `ClientCurrentStoreStoreEventPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreStoreEventPacketProxy`
+- `ClientCurrentStoreTransferCurrencyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCurrentStoreTransferCurrencyPacketProxy`
+- `ClientCyclopediaCharacterInfoPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCyclopediaCharacterInfoPacketProxy`
+- `ClientCyclopediaHouseAuctionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCyclopediaHouseAuctionPacketProxy`
+- `ClientCyclopediaMapActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCyclopediaMapActionPacketProxy`
+- `ClientCyclopediaMonsterTrackerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientCyclopediaMonsterTrackerPacketProxy`
+- `ClientDailyRewardHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientDailyRewardHistoryPacketProxy`
+- `ClientDepotSearchItemRequestPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientDepotSearchItemRequestPacketProxy`
+- `ClientEditGuildMessagePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientEditGuildMessagePacketProxy`
+- `ClientEditVipPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientEditVipPacketProxy`
+- `ClientEnableSharedPartyExperiencePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientEnableSharedPartyExperiencePacketProxy`
+- `ClientEquipItemPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientEquipItemPacketProxy`
+- `ClientExivaRestrictionsOrContainerUpdatePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientExivaRestrictionsOrContainerUpdatePacketProxy`
+- `ClientExtendedOpcodePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientExtendedOpcodePacketProxy`
+- `ClientFightModesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientFightModesPacketProxy`
+- `ClientFollowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientFollowPacketProxy`
+- `ClientForgeBrowseHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientForgeBrowseHistoryPacketProxy`
+- `ClientForgeEnterPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientForgeEnterPacketProxy`
+- `ClientFriendSystemActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientFriendSystemActionPacketProxy`
+- `ClientGetObjectInfoPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientGetObjectInfoPacketProxy`
+- `ClientGetOfferDescriptionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientGetOfferDescriptionPacketProxy`
+- `ClientGetTextForReportPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientGetTextForReportPacketProxy`
+- `ClientGetTransactionDetailsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientGetTransactionDetailsPacketProxy`
+- `ClientGetTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientGetTransactionHistoryPacketProxy`
+- `ClientGreetPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientGreetPacketProxy`
+- `ClientHighscoresPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientHighscoresPacketProxy`
+- `ClientHouseWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientHouseWindowPacketProxy`
+- `ClientImbuementActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientImbuementActionPacketProxy`
+- `ClientInspectionObjectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientInspectionObjectPacketProxy`
+- `ClientInspectPlayerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientInspectPlayerPacketProxy`
+- `ClientInventoryImbuementsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientInventoryImbuementsPacketProxy`
+- `ClientInviteToPartyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientInviteToPartyPacketProxy`
+- `ClientJoinAggressionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientJoinAggressionPacketProxy`
+- `ClientJoinPartyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientJoinPartyPacketProxy`
+- `ClientLeaderFinderWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLeaderFinderWindowPacketProxy`
+- `ClientLeavePartyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLeavePartyPacketProxy`
+- `ClientLegacyStoreBuyStoreOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreBuyStoreOfferPacketProxy`
+- `ClientLegacyStoreGetOfferDescriptionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreGetOfferDescriptionPacketProxy`
+- `ClientLegacyStoreGetTransactionDetailsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreGetTransactionDetailsPacketProxy`
+- `ClientLegacyStoreGetTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreGetTransactionHistoryPacketProxy`
+- `ClientLegacyStoreOpenTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreOpenTransactionHistoryPacketProxy`
+- `ClientLegacyStoreRequestStoreCategoriesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreRequestStoreCategoriesPacketProxy`
+- `ClientLegacyStoreRequestStoreOffersPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreRequestStoreOffersPacketProxy`
+- `ClientLegacyStoreStoreEventPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreStoreEventPacketProxy`
+- `ClientLegacyStoreTransferCurrencyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLegacyStoreTransferCurrencyPacketProxy`
+- `ClientLogoutPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLogoutPacketProxy`
+- `ClientLookInBattleListPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLookInBattleListPacketProxy`
+- `ClientLookInShopPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLookInShopPacketProxy`
+- `ClientLookInTradePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLookInTradePacketProxy`
+- `ClientLookPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLookPacketProxy`
+- `ClientLootContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientLootContainerPacketProxy`
+- `ClientMarketAcceptOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMarketAcceptOfferPacketProxy`
+- `ClientMarketBrowsePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMarketBrowsePacketProxy`
+- `ClientMarketCancelOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMarketCancelOfferPacketProxy`
+- `ClientMarketCreateOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMarketCreateOfferPacketProxy`
+- `ClientMarketLeavePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMarketLeavePacketProxy`
+- `ClientMemberFinderWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMemberFinderWindowPacketProxy`
+- `ClientModalWindowAnswerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientModalWindowAnswerPacketProxy`
+- `ClientMoveItemPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMoveItemPacketProxy`
+- `ClientMovementPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientMovementPacketProxy`
+- `ClientOfferDescriptionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOfferDescriptionPacketProxy`
+- `ClientOpenChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenChannelPacketProxy`
+- `ClientOpenDepotSearchPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenDepotSearchPacketProxy`
+- `ClientOpenParentContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenParentContainerPacketProxy`
+- `ClientOpenPrivateChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenPrivateChannelPacketProxy`
+- `ClientOpenRewardWallPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenRewardWallPacketProxy`
+- `ClientOpenTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenTransactionHistoryPacketProxy`
+- `ClientOpenWheelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientOpenWheelPacketProxy`
+- `ClientPartyAnalyzerActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientPartyAnalyzerActionPacketProxy`
+- `ClientPassPartyLeadershipPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientPassPartyLeadershipPacketProxy`
+- `ClientPingBackPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientPingBackPacketProxy`
+- `ClientPingPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientPingPacketProxy`
+- `ClientPlayerTypingPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientPlayerTypingPacketProxy`
+- `ClientPreyActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientPreyActionPacketProxy`
+- `ClientQuestLinePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientQuestLinePacketProxy`
+- `ClientQuickLootBlackWhitelistPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientQuickLootBlackWhitelistPacketProxy`
+- `ClientQuickLootPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientQuickLootPacketProxy`
+- `ClientRemoveVipPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRemoveVipPacketProxy`
+- `ClientRequestBlessingWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRequestBlessingWindowPacketProxy`
+- `ClientRequestChannelsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRequestChannelsPacketProxy`
+- `ClientRequestOutfitPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRequestOutfitPacketProxy`
+- `ClientRequestStoreCategoriesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRequestStoreCategoriesPacketProxy`
+- `ClientRequestStoreOffersPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRequestStoreOffersPacketProxy`
+- `ClientRequestTradePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRequestTradePacketProxy`
+- `ClientRetrieveDepotSearchPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRetrieveDepotSearchPacketProxy`
+- `ClientRevokePartyInvitePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRevokePartyInvitePacketProxy`
+- `ClientRewardChestCollectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRewardChestCollectPacketProxy`
+- `ClientRotateItemPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRotateItemPacketProxy`
+- `ClientRuleViolationReportPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientRuleViolationReportPacketProxy`
+- `ClientSaveWheelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSaveWheelPacketProxy`
+- `ClientSeekInContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSeekInContainerPacketProxy`
+- `ClientSellToShopPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSellToShopPacketProxy`
+- `ClientSendBosstiaryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSendBosstiaryPacketProxy`
+- `ClientSendBosstiarySlotsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSendBosstiarySlotsPacketProxy`
+- `ClientSendResourceBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSendResourceBalancePacketProxy`
+- `ClientSetClientOptionsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSetClientOptionsPacketProxy`
+- `ClientSetHirelingNamePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSetHirelingNamePacketProxy`
+- `ClientSetMonsterPodiumPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSetMonsterPodiumPacketProxy`
+- `ClientSetOutfitPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSetOutfitPacketProxy`
+- `ClientSetVocationPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientSetVocationPacketProxy`
+- `ClientShowQuestLogPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientShowQuestLogPacketProxy`
+- `ClientStartOfflineTrainingPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientStartOfflineTrainingPacketProxy`
+- `ClientStashWithdrawPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientStashWithdrawPacketProxy`
+- `ClientStopAutoWalkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientStopAutoWalkPacketProxy`
+- `ClientStoreEventPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientStoreEventPacketProxy`
+- `ClientTalkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTalkPacketProxy`
+- `ClientTaskBoardPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTaskBoardPacketProxy`
+- `ClientTaskHuntingActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTaskHuntingActionPacketProxy`
+- `ClientTeleportPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTeleportPacketProxy`
+- `ClientTextWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTextWindowPacketProxy`
+- `ClientToggleMountPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientToggleMountPacketProxy`
+- `ClientTransferCurrencyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTransferCurrencyPacketProxy`
+- `ClientTurnEastPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTurnEastPacketProxy`
+- `ClientTurnNorthPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTurnNorthPacketProxy`
+- `ClientTurnSouthPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTurnSouthPacketProxy`
+- `ClientTurnWestPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientTurnWestPacketProxy`
+- `ClientUpContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientUpContainerPacketProxy`
+- `ClientUseItemPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientUseItemPacketProxy`
+- `ClientUseItemWithPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientUseItemWithPacketProxy`
+- `ClientUseOnCreaturePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientUseOnCreaturePacketProxy`
+- `ClientVipGroupActionsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientVipGroupActionsPacketProxy`
+- `ClientWalkEastPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkEastPacketProxy`
+- `ClientWalkNorthEastPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkNorthEastPacketProxy`
+- `ClientWalkNorthPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkNorthPacketProxy`
+- `ClientWalkNorthWestPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkNorthWestPacketProxy`
+- `ClientWalkSouthEastPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkSouthEastPacketProxy`
+- `ClientWalkSouthPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkSouthPacketProxy`
+- `ClientWalkSouthWestPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkSouthWestPacketProxy`
+- `ClientWalkWestPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWalkWestPacketProxy`
+- `ClientWeaponProficiencyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWeaponProficiencyPacketProxy`
+- `ClientWheelGemActionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWheelGemActionPacketProxy`
+- `ClientWrapableItemPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClientWrapableItemPacketProxy`
+- `CloseContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseContainerPacketProxy`
+- `CloseDepotSearchPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseDepotSearchPacketProxy`
+- `CloseForgeWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseForgeWindowPacketProxy`
+- `CloseImbuementWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseImbuementWindowPacketProxy`
+- `ClosePrivateChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ClosePrivateChannelPacketProxy`
+- `CloseRewardWallPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseRewardWallPacketProxy`
+- `CloseShopPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseShopPacketProxy`
+- `CloseTradePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CloseTradePacketProxy`
+- `CoinBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CoinBalancePacketProxy`
+- `CoinBalanceUpdatingPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CoinBalanceUpdatingPacketProxy`
 - `ContainerAddItemProxy:GetName() -> string`
 - `ContainerAddItemProxy:New(name: string) -> ContainerAddItemProxy`
 - `ContainerAddItemProxy:OnReceive(callback: function(proxy: ContainerAddItemProxy, containerIndex: nil, slot: nil, item: nil)) -> ContainerAddItemProxy`
@@ -5529,35 +7165,128 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `ContainerOpenProxy:GetName() -> string`
 - `ContainerOpenProxy:New(name: string) -> ContainerOpenProxy`
 - `ContainerOpenProxy:OnReceive(callback: function(proxy: ContainerOpenProxy, containerIndex: nil, containerName: nil, containerID: nil)) -> ContainerOpenProxy`
+- `ContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ContainerPacketProxy`
 - `ContainerRemoveItemProxy:GetName() -> string`
 - `ContainerRemoveItemProxy:New(name: string) -> ContainerRemoveItemProxy`
 - `ContainerRemoveItemProxy:OnReceive(callback: function(proxy: ContainerRemoveItemProxy, containerIndex: nil, slot: nil)) -> ContainerRemoveItemProxy`
 - `ContainerUpdateItemProxy:GetName() -> string`
 - `ContainerUpdateItemProxy:New(name: string) -> ContainerUpdateItemProxy`
 - `ContainerUpdateItemProxy:OnReceive(callback: function(proxy: ContainerUpdateItemProxy, containerIndex: nil, slot: nil, item: nil)) -> ContainerUpdateItemProxy`
-- `CreateOnMapPacketProxy:New(name: string) -> CreateOnMapPacketProxy`
+- `CounterOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CounterOfferPacketProxy`
+- `CreateInContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreateInContainerPacketProxy`
+- `CreateOnMapPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreateOnMapPacketProxy`
+- `CreatePrivateChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatePrivateChannelPacketProxy`
 - `CreatureAddProxy:GetName() -> string`
 - `CreatureAddProxy:New(name: string) -> CreatureAddProxy`
 - `CreatureAddProxy:OnReceive(callback: function(proxy: CreatureAddProxy, creatureId: integer, creatureName: string, position: Position)) -> CreatureAddProxy`
+- `CreatureHealthPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureHealthPacketProxy`
+- `CreatureHelpersOrDepotItemsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureHelpersOrDepotItemsPacketProxy`
+- `CreatureLightPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureLightPacketProxy`
+- `CreatureMarkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureMarkPacketProxy`
+- `CreatureOutfitPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureOutfitPacketProxy`
 - `CreatureRemoveProxy:GetName() -> string`
 - `CreatureRemoveProxy:New(name: string) -> CreatureRemoveProxy`
 - `CreatureRemoveProxy:OnReceive(callback: function(proxy: CreatureRemoveProxy, creatureId: nil, position: Position, stackPosition: integer, packet: IncomingDeleteOnMapPacket)) -> CreatureRemoveProxy`
+- `CreatureShieldPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureShieldPacketProxy`
+- `CreatureSkullPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureSkullPacketProxy`
+- `CreatureSpeedPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureSpeedPacketProxy`
+- `CreatureTypePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureTypePacketProxy`
+- `CreatureUpdatePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureUpdatePacketProxy`
+- `CreatureWalkthroughPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreatureWalkthroughPacketProxy`
+- `CreditBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CreditBalancePacketProxy`
+- `CurrentStoreCreditBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreCreditBalancePacketProxy`
+- `CurrentStoreOfferDescriptionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreOfferDescriptionPacketProxy`
+- `CurrentStoreRequestPurchaseDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreRequestPurchaseDataPacketProxy`
+- `CurrentStoreSetStoreButtonDeeplinkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreSetStoreButtonDeeplinkPacketProxy`
+- `CurrentStoreStoreButtonIndicatorsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreStoreButtonIndicatorsPacketProxy`
+- `CurrentStoreStoreCategoriesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreStoreCategoriesPacketProxy`
+- `CurrentStoreStoreErrorPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreStoreErrorPacketProxy`
+- `CurrentStoreStoreOffersPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreStoreOffersPacketProxy`
+- `CurrentStoreStoreSuccessPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreStoreSuccessPacketProxy`
+- `CurrentStoreTransactionDetailsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreTransactionDetailsPacketProxy`
+- `CurrentStoreTransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreTransactionHistoryPacketProxy`
+- `CurrentStoreUpdatingShopBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CurrentStoreUpdatingShopBalancePacketProxy`
+- `CyclopediaCharacterPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CyclopediaCharacterPacketProxy`
+- `CyclopediaHouseListPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> CyclopediaHouseListPacketProxy`
+- `DailyRewardBasicPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DailyRewardBasicPacketProxy`
+- `DailyRewardCollectionStatePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DailyRewardCollectionStatePacketProxy`
+- `DailyRewardHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DailyRewardHistoryPacketProxy`
 - `DeathProxy:GetName() -> string`
 - `DeathProxy:New(name: string) -> DeathProxy`
 - `DeathProxy:OnReceive(callback: function(proxy: DeathProxy)) -> DeathProxy`
-- `DeleteOnMapPacketProxy:New(name: string) -> DeleteOnMapPacketProxy`
-- `FullMapPacketProxy:New(name: string) -> FullMapPacketProxy`
+- `DeleteInContainerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DeleteInContainerPacketProxy`
+- `DeleteOnMapPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DeleteOnMapPacketProxy`
+- `DepotSearchDetailListPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DepotSearchDetailListPacketProxy`
+- `DetachEffectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> DetachEffectPacketProxy`
+- `EditTextPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> EditTextPacketProxy`
+- `EnterWorldPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> EnterWorldPacketProxy`
+- `ExaltationDialogRefreshPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ExaltationDialogRefreshPacketProxy`
+- `ExivaRestrictionsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ExivaRestrictionsPacketProxy`
+- `ExperienceTrackerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ExperienceTrackerPacketProxy`
+- `FeaturesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> FeaturesPacketProxy`
+- `FightModesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> FightModesPacketProxy`
+- `FloorChangeDownPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> FloorChangeDownPacketProxy`
+- `FloorChangeUpPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> FloorChangeUpPacketProxy`
+- `ForgeHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ForgeHistoryPacketProxy`
+- `ForgeResultPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ForgeResultPacketProxy`
+- `ForgingDataOrCipsoftCreatureSquarePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ForgingDataOrCipsoftCreatureSquarePacketProxy`
+- `FullMapPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> FullMapPacketProxy`
+- `FyiBoxPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> FyiBoxPacketProxy`
+- `GameNewsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> GameNewsPacketProxy`
+- `GemAtelierGemRevealedPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> GemAtelierGemRevealedPacketProxy`
 - `GenericTextMessageProxy:GetName() -> string`
 - `GenericTextMessageProxy:New(name: string) -> GenericTextMessageProxy`
 - `GenericTextMessageProxy:OnReceive(callback: function(proxy: GenericTextMessageProxy, message: string)) -> GenericTextMessageProxy`
-- `GraphicalEffectPacketProxy:New(name: string) -> GraphicalEffectPacketProxy`
+- `GraphicalEffectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> GraphicalEffectPacketProxy`
+- `HighscoresPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> HighscoresPacketProxy`
+- `HouseAuctionMessagePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> HouseAuctionMessagePacketProxy`
+- `HousesInfoPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> HousesInfoPacketProxy`
+- `HouseWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> HouseWindowPacketProxy`
+- `ImbuementDurationsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ImbuementDurationsPacketProxy`
 - `IncomingPacketProxy:New(name: string, packetId: integer|integer[]) -> IncomingPacketProxy`
+- `InspectionListPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> InspectionListPacketProxy`
+- `ItemLootedPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ItemLootedPacketProxy`
+- `ItemsPricePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ItemsPricePacketProxy`
+- `KillTrackerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> KillTrackerPacketProxy`
+- `LeaderTeamFinderPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> LeaderTeamFinderPacketProxy`
+- `LifecycleEventProxy:GetName() -> string`
+- `LifecycleEventProxy:New(name: string) -> LifecycleEventProxy`
+- `LifecycleEventProxy:OnDeath(callback: function(proxy: LifecycleEventProxy, event: PlayerLifecycleEvent)) -> LifecycleEventProxy`
+- `LifecycleEventProxy:OnLoginAfterDeath(callback: function(proxy: LifecycleEventProxy, event: PlayerLifecycleEvent)) -> LifecycleEventProxy`
+- `LifecycleEventProxy:OnReconnect(callback: function(proxy: LifecycleEventProxy, event: PlayerLifecycleEvent)) -> LifecycleEventProxy`
+- `LifecycleEventProxy:Unregister() -> boolean`
+- `LoginChallengePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> LoginChallengePacketProxy`
+- `LoginErrorPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> LoginErrorPacketProxy`
+- `LoginWaitPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> LoginWaitPacketProxy`
+- `LootContainersPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> LootContainersPacketProxy`
 - `LootMessageProxy:GetName() -> string`
 - `LootMessageProxy:New(name: string) -> LootMessageProxy`
 - `LootMessageProxy:OnReceive(callback: function(proxy: LootMessageProxy, message: string)) -> LootMessageProxy`
-- `MapRowPacketProxy:New(name: string) -> MapRowPacketProxy`
-- `MoveCreaturePacketProxy:New(name: string) -> MoveCreaturePacketProxy`
+- `MapBottomRowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MapBottomRowPacketProxy`
+- `MapLeftRowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MapLeftRowPacketProxy`
+- `MapRightRowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MapRightRowPacketProxy`
+- `MapRowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MapRowPacketProxy`
+- `MapShaderPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MapShaderPacketProxy`
+- `MapTopRowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MapTopRowPacketProxy`
+- `MarketBrowsePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MarketBrowsePacketProxy`
+- `MarketDetailPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MarketDetailPacketProxy`
+- `MarketEnterPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MarketEnterPacketProxy`
+- `MarketLeavePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MarketLeavePacketProxy`
+- `MessageDialogPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MessageDialogPacketProxy`
+- `MinimapMarkerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MinimapMarkerPacketProxy`
+- `ModalWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ModalWindowPacketProxy`
+- `MonsterPodiumWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MonsterPodiumWindowPacketProxy`
+- `MoveCreaturePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MoveCreaturePacketProxy`
+- `MultiUseDelayPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> MultiUseDelayPacketProxy`
+- `NpcOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> NpcOfferPacketProxy`
+- `OfferDescriptionPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OfferDescriptionPacketProxy`
+- `OpenPrivateChannelPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OpenPrivateChannelPacketProxy`
+- `OpenPvpSituationsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OpenPvpSituationsPacketProxy`
+- `OpenRewardWallPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OpenRewardWallPacketProxy`
+- `OpenStashPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OpenStashPacketProxy`
+- `OtclientExtendedOpcodePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OtclientExtendedOpcodePacketProxy`
 - `OutgoingPacketProxy:New(name: string, packetId: integer|integer[]) -> OutgoingPacketProxy`
+- `OwnOfferPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> OwnOfferPacketProxy`
 - `PacketEventProxy:GetName() -> string`
 - `PacketEventProxy:GetRegistrationId() -> string|nil`
 - `PacketEventProxy:IsIncoming() -> boolean`
@@ -5566,16 +7295,67 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `PacketEventProxy:OnReceive(callback: function(proxy: PacketEventProxy, packet: IncomingPacketPayload)) -> PacketEventProxy`
 - `PacketEventProxy:OnSend(callback: function(proxy: PacketEventProxy, packet: OutgoingPacketPayload)) -> PacketEventProxy`
 - `PacketEventProxy:Unregister() -> boolean`
-- `PlayerInventoryPacketProxy:New(name: string) -> PlayerInventoryPacketProxy`
+- `PartyAnalyzerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PartyAnalyzerPacketProxy`
+- `PassiveCooldownPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PassiveCooldownPacketProxy`
+- `PendingStateEnteredPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PendingStateEnteredPacketProxy`
+- `PingBackPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PingBackPacketProxy`
+- `PingPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PingPacketProxy`
+- `PlayerIconsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PlayerIconsPacketProxy`
+- `PlayerInventoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PlayerInventoryPacketProxy`
+- `PlayerSkillsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PlayerSkillsPacketProxy`
+- `PlayerStatePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PlayerStatePacketProxy`
+- `PlayerTypingPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PlayerTypingPacketProxy`
+- `PodiumWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PodiumWindowPacketProxy`
+- `PremiumTriggerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PremiumTriggerPacketProxy`
+- `PreyDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PreyDataPacketProxy`
+- `PreyPricesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PreyPricesPacketProxy`
+- `PreyTimePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> PreyTimePacketProxy`
+- `ReLoginWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ReLoginWindowPacketProxy`
+- `RemoveMagicEffectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> RemoveMagicEffectPacketProxy`
+- `RequestPurchaseDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> RequestPurchaseDataPacketProxy`
+- `ResourceBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ResourceBalancePacketProxy`
+- `RestingStatusPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> RestingStatusPacketProxy`
+- `ScreenshotEventPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ScreenshotEventPacketProxy`
+- `SessionEndInformationPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SessionEndInformationPacketProxy`
+- `SetInventoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SetInventoryPacketProxy`
+- `SetStoreButtonDeeplinkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SetStoreButtonDeeplinkPacketProxy`
+- `ShaderPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> ShaderPacketProxy`
 - `SkillsChangeProxy:GetName() -> string`
 - `SkillsChangeProxy:New(name: string) -> SkillsChangeProxy`
 - `SkillsChangeProxy:OnReceive(callback: function(proxy: SkillsChangeProxy, packet: IncomingOpcodeOnlyPacket)) -> SkillsChangeProxy`
+- `SkillWheelWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SkillWheelWindowPacketProxy`
+- `SoundEffectPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SoundEffectPacketProxy`
+- `SpecialContainersAvailablePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SpecialContainersAvailablePacketProxy`
+- `SpellDelayPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SpellDelayPacketProxy`
+- `SpellGroupDelayPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> SpellGroupDelayPacketProxy`
 - `StatsChangeProxy:GetName() -> string`
 - `StatsChangeProxy:New(name: string) -> StatsChangeProxy`
 - `StatsChangeProxy:OnReceive(callback: function(proxy: StatsChangeProxy, packet: IncomingOpcodeOnlyPacket)) -> StatsChangeProxy`
-- `TalkPacketProxy:New(name: string) -> TalkPacketProxy`
-- `TextMessagePacketProxy:New(name: string) -> TextMessagePacketProxy`
-- `UnjustifiedPointsPacketProxy:New(name: string) -> UnjustifiedPointsPacketProxy`
+- `StoreButtonIndicatorsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> StoreButtonIndicatorsPacketProxy`
+- `StoreCategoriesPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> StoreCategoriesPacketProxy`
+- `StoreErrorPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> StoreErrorPacketProxy`
+- `StoreOffersPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> StoreOffersPacketProxy`
+- `StoreSuccessPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> StoreSuccessPacketProxy`
+- `TalkPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TalkPacketProxy`
+- `TaskBoardPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TaskBoardPacketProxy`
+- `TaskHuntingDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TaskHuntingDataPacketProxy`
+- `TeamFinderListPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TeamFinderListPacketProxy`
+- `TextMessagePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TextMessagePacketProxy`
+- `TibiaTimePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TibiaTimePacketProxy`
+- `TransactionDetailsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TransactionDetailsPacketProxy`
+- `TransactionHistoryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TransactionHistoryPacketProxy`
+- `TutorialHintPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> TutorialHintPacketProxy`
+- `UnjustifiedPointsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> UnjustifiedPointsPacketProxy`
+- `UpdateSupplyTrackerPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> UpdateSupplyTrackerPacketProxy`
+- `UpdateTilePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> UpdateTilePacketProxy`
+- `UpdatingShopBalancePacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> UpdatingShopBalancePacketProxy`
+- `VipEntryPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> VipEntryPacketProxy`
+- `VipGroupsPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> VipGroupsPacketProxy`
+- `VipStatusPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> VipStatusPacketProxy`
+- `VocationSpecificPlayerDataPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> VocationSpecificPlayerDataPacketProxy`
+- `WeaponProficiencyPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> WeaponProficiencyPacketProxy`
+- `WeaponProficiencyWindowPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> WeaponProficiencyWindowPacketProxy`
+- `WorldLightPacketProxy:New(nameOrOptions: string|PacketEventProxyOptions) -> WorldLightPacketProxy`
 
 ### features.lua
 - `BotFeatureId.ALARMS = 8`
@@ -5610,13 +7390,30 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Features.SetActive(featureIdentifier: integer|string, activeStatus: boolean) -> boolean`
 - `Features.Toggle(featureIdentifier: integer|string) -> boolean`
 
+### forge.lua
+- `Forge.BrowseHistory(page: integer) -> boolean, string`
+- `Forge.ConvergenceFuse(firstItemId: integer, tier: integer, secondItemId: integer) -> boolean, string`
+- `Forge.ConvergenceTransfer(donorItemId: integer, tier: integer, receiverItemId: integer) -> boolean, string`
+- `Forge.ConvertDustToSlivers() -> boolean, string`
+- `Forge.ConvertSliversToCores() -> boolean, string`
+- `Forge.Fuse(firstItemId: integer, tier: integer, secondItemId: integer, useSuccessCore: boolean, reduceTierLoss: boolean) -> boolean, string`
+- `Forge.GetCapabilities() -> table<string, boolean>`
+- `Forge.GetState() -> ForgeState|nil, string`
+- `Forge.IncreaseDustLimit() -> boolean, string`
+- `Forge.IsAvailable() -> boolean`
+- `Forge.Transfer(donorItemId: integer, tier: integer, receiverItemId: integer) -> boolean, string`
+
 ### game.lua
+- `Game.CanLoginToPreviouslyLoggedCharacter() -> boolean`
+- `Game.CloseCharacterList() -> boolean, string`
 - `Game.EnterWorld() -> boolean`
+- `Game.GetCharacterList() -> LoginCharacterInfo[]|nil, string`
 - `Game.GetCharacterWorld(characterName: string) -> string`
-- `Game.LoginToAccount(email: string, password: string) -> boolean`
-- `Game.LoginToCharacter(characterName: string) -> boolean`
-- `Game.LoginToPreviouslyLoggedCharacter() -> boolean`
-- `Game.Logout() -> boolean`
+- `Game.GetLoginState() -> LoginStateSnapshot|nil, string`
+- `Game.LoginToAccount(email: string, password: string) -> boolean, string`
+- `Game.LoginToCharacter(characterName: string) -> boolean, string`
+- `Game.LoginToPreviouslyLoggedCharacter() -> boolean, string`
+- `Game.Logout() -> boolean, string`
 - `Game.OpenContainerInNewWindow(equipmentSlotOrContainerId: integer, fromContainerNumber?: integer, fromContainerSlot?: integer) -> boolean`
 - `Game.OpenStore() -> boolean`
 
@@ -5774,10 +7571,25 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `WorldText:SetText(text: string) -> WorldText`
 - `WorldText:SetZIndex(zIndex: integer) -> WorldText`
 
+### imbuements.lua
+- `Imbuements.Apply(slotIndex: integer, imbuementId: integer) -> boolean, string`
+- `Imbuements.BeginItemSelection() -> boolean, string`
+- `Imbuements.CanImbue(item: integer|EquipmentItem|ObjectReference) -> boolean|nil, string, integer|nil`
+- `Imbuements.Clear(slotIndex: integer) -> boolean, string`
+- `Imbuements.Close() -> boolean, string`
+- `Imbuements.GetCapabilities() -> table<string, boolean|string>`
+- `Imbuements.GetDurations() -> ImbuementDurationGroup[]|nil, string`
+- `Imbuements.GetGoldBalance() -> ImbuementGoldBalance|nil, string`
+- `Imbuements.GetWindowState() -> ImbuementWindowState|nil, string`
+- `Imbuements.IsAvailable() -> boolean, string`
+- `Imbuements.RequestInventory(trackerOpen: boolean) -> boolean, string`
+- `Imbuements.SelectItem(object: ObjectReference) -> boolean, string`
+
 ### inventory.lua
 - `Inventory.CanMoveEquipment() -> boolean`
 - `Inventory.CanReadEquipment() -> boolean`
 - `Inventory.Equip(itemId: integer, tierLevel?: integer) -> boolean`
+- `Inventory.GetAccessibleObjects() -> AccessibleObjectReference[]`
 - `Inventory.GetAllSlotItems() -> table<integer, EquipmentItem>`
 - `Inventory.GetEquipmentSlotConstants() -> EquipmentSlotConstants`
 - `Inventory.GetSlotIds() -> integer[]`
@@ -5822,6 +7634,17 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Json.Object(value: table<string, JsonValue>) -> table<string, JsonValue>`
 - `Json.TryDecode(text: string) -> JsonValue|nil, string|nil`
 - `Json.TryEncode(value: JsonValue, pretty?: boolean|integer) -> string|nil, string|nil`
+
+### login.lua
+- `Login.CanLoginToPreviouslyLoggedCharacter() -> boolean`
+- `Login.CloseCharacterList() -> boolean, string`
+- `Login.GetCharacter(characterName: string) -> LoginCharacterInfo|nil, string`
+- `Login.GetCharacterList() -> LoginCharacterInfo[]|nil, string`
+- `Login.GetState() -> LoginStateSnapshot|nil, string`
+- `Login.LoginToAccount(email: string, password: string) -> boolean, string`
+- `Login.LoginToCharacter(characterName: string) -> boolean, string`
+- `Login.LoginToPreviouslyLoggedCharacter() -> boolean, string`
+- `Login.Logout() -> boolean, string`
 
 ### lua_consts.lua
 - `BestiaryRace.AMPHIBIC = 1`
@@ -6230,6 +8053,18 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Map.OpenBrowseField(position: PositionLike) -> boolean`
 - `Map.UseItemOnFloor(position: PositionLike, stackPosition: integer, itemId: integer) -> boolean`
 
+### market.lua
+- `Market.AcceptOffer(timestamp: integer, counter: integer, amount: integer) -> boolean, string`
+- `Market.BrowseItem(itemId: integer, hasTier: boolean, tier: integer) -> boolean, string`
+- `Market.BrowseOwnHistory() -> boolean, string`
+- `Market.BrowseOwnOffers() -> boolean, string`
+- `Market.CancelOffer(timestamp: integer, counter: integer) -> boolean, string`
+- `Market.CreateOffer(type: integer, itemId: integer, hasTier: boolean, tier: integer, amount: integer, price: integer, anonymous: boolean) -> boolean, string`
+- `Market.GetCapabilities() -> table<string, boolean>`
+- `Market.GetState() -> MarketState|nil, string`
+- `Market.IsAvailable() -> boolean, string`
+- `Market.Leave() -> boolean, string`
+
 ### minimap.lua
 - `Minimap.FindPath(fromPosition: PositionLike, toPosition: PositionLike, maxComplexity?: integer, flags?: integer, allowSpeculativeUnknown?: boolean) -> MapPathResult`
 - `Minimap.GetTileFlags(position: PositionLike) -> MapTileFlags|nil`
@@ -6240,6 +8075,15 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Minimap.IsPixelColorWalkable(pixelColorIndex: integer) -> boolean`
 - `Minimap.IsWalkable(position: PositionLike) -> boolean|nil`
 - `Minimap.IsWalkableByColor(position: PositionLike) -> boolean|nil`
+
+### modal_dialog.lua
+- `ModalDialog.Answer(buttonIndex: integer, choiceIndex?: integer) -> boolean`
+- `ModalDialog.AnswerFirst() -> boolean`
+- `ModalDialog.Get() -> ModalDialogData|nil`
+- `ModalDialog.OnButtonSelected(callback: ModalDialogSelectionCallback|nil) -> boolean`
+- `ModalDialog.OnCreate(callback: ModalDialogCreateCallback|nil) -> boolean`
+- `ModalDialog.OnDestroy(callback: ModalDialogDestroyCallback|nil) -> boolean`
+- `ModalDialog.Print(dialog?: ModalDialogData) -> boolean`
 
 ### module.lua
 - `Module.After(name: string, callback: function(), delayMs: integer) -> boolean`
@@ -6273,6 +8117,54 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Position.New(x: integer|PositionLike, y?: integer, z?: integer) -> Position`
 - `Position:DistanceTo(otherPos: PositionLike) -> integer`
 
+### prey.lua
+- `Prey.BonusReroll(slotId: integer) -> boolean, string`
+- `Prey.CanListReroll(slotId: integer) -> boolean, string`
+- `Prey.DisableAutomaticExtend(slotId: integer, expectedMonsterName?: string) -> boolean, string`
+- `Prey.EnableAutomaticBonusReroll(slotId: integer, expectedMonsterName?: string) -> boolean, string`
+- `Prey.GetAllMonsterRaceIds(slotId: integer) -> integer[]|nil, string`
+- `Prey.GetAllMonsters(slotId: integer) -> PreyMonsterRace[]|nil, string`
+- `Prey.GetAvailableMonsters(slotId: integer) -> string[]|nil, string`
+- `Prey.GetBonus(slotId: integer) -> PreyBonus|nil, string`
+- `Prey.GetBonusLevel(slotId: integer) -> integer|nil, string`
+- `Prey.GetBonusType(slotId: integer) -> integer|nil, string|nil, string`
+- `Prey.GetCapabilities() -> table<string, boolean>`
+- `Prey.GetListRerollCost(slotId: integer) -> integer|nil, "free"|"gold"|nil, string`
+- `Prey.GetMoneyBalance() -> integer|nil, string`
+- `Prey.GetPreyCards() -> integer|nil, string`
+- `Prey.GetSlot(slotId: integer) -> PreySlot|nil, string`
+- `Prey.GetState() -> PreyState|nil, string`
+- `Prey.GetUnlockedSlotCount() -> integer|nil, string`
+- `Prey.GetUnlockOption(slotId: integer) -> integer|nil, string`
+- `Prey.IsAvailable() -> boolean, string`
+- `Prey.IsListRerollFree(slotId: integer) -> boolean|nil, string`
+- `Prey.IsSlotUnlocked(slotId: integer) -> boolean|nil, string`
+- `Prey.ListReroll(slotId: integer) -> boolean, string`
+- `Prey.Lock(slotId: integer, expectedMonsterName?: string) -> boolean, string`
+- `Prey.RequestAllMonsters(slotId: integer) -> boolean, string`
+- `Prey.RequestPreyCards() -> boolean, string`
+- `Prey.SelectMonster(slotId: integer, index: integer) -> boolean, string`
+- `Prey.SelectMonsterByName(slotId: integer, name: string) -> boolean, string`
+- `Prey.SelectMonsterByRace(slotId: integer, raceId: integer) -> boolean, string`
+- `Prey.SetAutomaticExtend(slotId: integer, option: integer) -> boolean, string`
+- `Prey.TaskAction(slot: integer, action: integer, upgrade: boolean, raceId?: integer) -> boolean, string`
+- `Prey.UnlockSlot(slotId: integer, request: StoreBuyRequest) -> boolean, string`
+
+### quick_loot.lua
+- `QuickLoot.ClearLootContainer(category: integer) -> boolean, string`
+- `QuickLoot.ClearObtainContainer(category: integer) -> boolean, string`
+- `QuickLoot.GetCapabilities() -> table<string, boolean>`
+- `QuickLoot.GetState() -> QuickLootState|nil, string`
+- `QuickLoot.IsAvailable() -> boolean`
+- `QuickLoot.Loot(object: ObjectReference, lootAllCorpses?: boolean) -> boolean, string`
+- `QuickLoot.LootNearby() -> boolean, string`
+- `QuickLoot.OpenLootContainer(category: integer) -> boolean, string`
+- `QuickLoot.OpenObtainContainer(category: integer) -> boolean, string`
+- `QuickLoot.SetFallback(enabled: boolean) -> boolean, string`
+- `QuickLoot.SetItemRules(filter: integer, itemIds: integer[]) -> boolean, string`
+- `QuickLoot.SetLootContainer(category: integer, object: ObjectReference) -> boolean, string`
+- `QuickLoot.SetObtainContainer(category: integer, object: ObjectReference) -> boolean, string`
+
 ### self.lua
 - `Self.Attack(creatureId: integer) -> boolean`
 - `Self.BuyItem(itemId: integer, itemCount: integer, ignoreCapacity?: boolean, buyInShoppingBags?: boolean) -> boolean`
@@ -6281,15 +8173,27 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Self.Equip(itemId: integer, tierLevel?: integer) -> boolean`
 - `Self.Follow(creatureId: integer) -> boolean`
 - `Self.FormatStatsSnapshot(stats?: SelfStatsSnapshot, prefix?: string) -> string`
+- `Self.GetBankBalance() -> integer|nil`
+- `Self.GetBaseExperienceGainRate() -> number|nil`
+- `Self.GetBaseMaxCapacity() -> number|nil`
+- `Self.GetBaseSpeed() -> integer|nil`
+- `Self.GetBuffedCapacity() -> number|nil`
 - `Self.GetCapacity() -> number|nil`
 - `Self.GetCapacityFloor() -> integer|nil`
 - `Self.GetCharacterWorld(characterName: string) -> string|nil`
+- `Self.GetChaseMode() -> integer|nil`
+- `Self.GetCurrentSpeed() -> integer|nil`
+- `Self.GetExperience() -> integer|nil`
+- `Self.GetFightMode() -> integer|nil`
 - `Self.GetFollowId() -> integer|nil`
+- `Self.GetFoodTime() -> integer|nil`
+- `Self.GetGrindingExperienceGainRate() -> number|nil`
+- `Self.GetHarmony() -> integer|nil`
 - `Self.GetHealth() -> integer|nil`
 - `Self.GetHealthPercentage() -> number|nil`
 - `Self.GetItemCount(itemId: integer, tierLevel?: integer) -> integer`
 - `Self.GetLevel() -> integer|nil`
-- `Self.GetLevelPercentage() -> integer|nil`
+- `Self.GetLevelPercentage() -> number|nil`
 - `Self.GetMana() -> integer|nil`
 - `Self.GetManaPercentage() -> number|nil`
 - `Self.GetManaShieldCapacity() -> integer|nil`
@@ -6301,13 +8205,26 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Self.GetMouseWorldX() -> integer|nil`
 - `Self.GetMouseWorldY() -> integer|nil`
 - `Self.GetMouseWorldZ() -> integer|nil`
+- `Self.GetOfflineTrainingTime() -> integer|nil`
+- `Self.GetPlayerData() -> PlayerDataSnapshot|nil`
+- `Self.GetPreviousHealthPercentage() -> integer|nil`
+- `Self.GetPvpMode() -> integer|nil`
+- `Self.GetResourceBalance(resourceId: integer) -> integer|nil`
+- `Self.GetResourceBalances() -> table<integer, integer>|nil`
+- `Self.GetSecondaryStatusValue() -> integer|nil`
+- `Self.GetSkills() -> PlayerSkillSnapshot[]|nil`
 - `Self.GetSoul() -> integer|nil`
+- `Self.GetSpeedAdjustment() -> integer|nil`
+- `Self.GetSpeedFactor() -> number|nil`
 - `Self.GetStamina() -> number|nil`
 - `Self.GetStaminaDays() -> integer|nil`
 - `Self.GetStaminaHours() -> integer|nil`
 - `Self.GetStatsSnapshot() -> SelfStatsSnapshot`
+- `Self.GetStatusFlags() -> integer|nil`
 - `Self.GetStatusFlagsSnapshot() -> SelfStatusFlags`
+- `Self.GetStoreExperienceGainRate() -> number|nil`
 - `Self.GetTargetId() -> integer|nil`
+- `Self.GetVoucherExperienceGainRate() -> number|nil`
 - `Self.HasAgony() -> boolean|nil`
 - `Self.HasCharacterFlag(flag: integer) -> boolean|nil`
 - `Self.HasFollow() -> boolean|nil`
@@ -6332,6 +8249,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Self.IsDrowning() -> boolean|nil`
 - `Self.IsDrunk() -> boolean|nil`
 - `Self.IsElectrified() -> boolean|nil`
+- `Self.IsExpertPvpSettingsEnabled() -> boolean|nil`
 - `Self.IsFeared() -> boolean|nil`
 - `Self.IsFollowing() -> boolean|nil`
 - `Self.IsFreezing() -> boolean|nil`
@@ -6340,13 +8258,18 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Self.IsInCombat() -> boolean|nil`
 - `Self.IsInProtectionZone() -> boolean|nil`
 - `Self.IsInRestingArea() -> boolean|nil`
+- `Self.IsManaShieldActive() -> boolean|nil`
 - `Self.IsManaShielded() -> boolean|nil`
 - `Self.IsOnline() -> boolean|nil`
 - `Self.IsParalyzed() -> boolean|nil`
 - `Self.IsPoisoned() -> boolean|nil`
 - `Self.IsPowerless() -> boolean|nil`
+- `Self.IsPvpEnabled() -> boolean|nil`
 - `Self.IsPzBlocked() -> boolean|nil`
 - `Self.IsRooted() -> boolean|nil`
+- `Self.IsSecondaryStatusEngaged() -> boolean|nil`
+- `Self.IsSecureModeOn() -> boolean|nil`
+- `Self.IsSerene() -> boolean|nil`
 - `Self.IsStrengthened() -> boolean|nil`
 - `Self.LookAtCreature(creatureId: integer) -> boolean`
 - `Self.LookAtPosition(position: PositionLike) -> boolean`
@@ -6423,6 +8346,25 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Spells.Item.WillBeReady(itemId: integer, timeMs: integer) -> boolean`
 - `Spells.WillBeReady(spellOrWordsOrId: string|integer, timeMs: integer) -> boolean`
 
+### stash.lua
+- `Stash.CanStow(object: ObjectReference) -> "stowable"|"not_stowable"|"unverified", string`
+- `Stash.Close() -> boolean, string`
+- `Stash.GetCapabilities() -> table<string, boolean>`
+- `Stash.GetDistinctItemCount() -> integer|nil, string`
+- `Stash.GetItemCount(itemId: integer, tier?: integer) -> integer|nil, string`
+- `Stash.GetItems() -> StashItem[]|nil, string`
+- `Stash.GetState() -> StashState|nil, string`
+- `Stash.GetTotalItemCount() -> integer|nil, string`
+- `Stash.IsAvailable() -> boolean`
+- `Stash.IsOpen() -> boolean, string`
+- `Stash.MakeContainerObject(containerIndex: integer, slotIndex: integer, itemId: integer) -> ObjectReference`
+- `Stash.MakeFloorObject(position: Position, itemId: integer, stackPosition: integer) -> ObjectReference`
+- `Stash.MakeInventoryObject(equipmentSlot: integer, itemId: integer) -> ObjectReference`
+- `Stash.Retrieve(itemId: integer, count: integer, destinationStackPosition?: integer) -> boolean, string`
+- `Stash.StowContainer(object: ObjectReference) -> boolean, string`
+- `Stash.StowItem(object: ObjectReference, count: integer) -> boolean, string`
+- `Stash.StowStack(object: ObjectReference) -> boolean, string`
+
 ### storage.lua
 - `SharedStorageScope:Clear() -> boolean, string|nil`
 - `SharedStorageScope:Get(key: string, default?: JsonValue) -> JsonValue, string|nil`
@@ -6446,6 +8388,45 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `StorageScope:Get(key: string, default?: JsonValue) -> JsonValue`
 - `StorageScope:Remove(key: string) -> boolean`
 - `StorageScope:Set(key: string, value: JsonValue) -> boolean`
+
+### store.lua
+- `Store.BuyOffer(request: StoreBuyRequest) -> boolean, string`
+- `Store.GetCapabilities() -> table<string, boolean>`
+- `Store.GetOfferDescription(offerId: integer) -> boolean, string`
+- `Store.GetState() -> StoreState|nil, string`
+- `Store.GetTransactionDetails(transactionId: integer) -> boolean, string`
+- `Store.GetTransactionHistory(page: integer, entriesPerPage: integer) -> boolean, string`
+- `Store.IsAvailable() -> boolean`
+- `Store.OpenTransactionHistory(page: integer) -> boolean, string`
+- `Store.RequestCategories(category?: string) -> boolean, string`
+- `Store.RequestOfferDescription(offerId: integer) -> boolean, string`
+- `Store.RequestOffers(request: StoreOffersRequest) -> boolean, string`
+- `Store.RequestTransactionDetails(transactionId: integer) -> boolean, string`
+- `Store.RequestTransactionHistory(page: integer, entriesPerPage: integer) -> boolean, string`
+- `Store.SendEvent(request: StoreEventRequest) -> boolean, string`
+- `Store.TransferCurrency(recipient: string, amount: integer) -> boolean, string`
+
+### task_board.lua
+- `TaskBoard.AssignPreferred(slot: integer, raceId: integer) -> boolean, string`
+- `TaskBoard.AssignUnwanted(slot: integer, raceId: integer) -> boolean, string`
+- `TaskBoard.BuyShopOffer(index: integer) -> boolean, string`
+- `TaskBoard.ChooseBountyDifficulty(difficulty: integer) -> boolean, string`
+- `TaskBoard.ChooseWeeklyDifficulty(difficulty: integer) -> boolean, string`
+- `TaskBoard.ClaimBounty() -> boolean, string`
+- `TaskBoard.ClaimDailyReroll() -> boolean, string`
+- `TaskBoard.ClearPreferred(slot: integer) -> boolean, string`
+- `TaskBoard.ClearUnwanted(slot: integer) -> boolean, string`
+- `TaskBoard.DeliverWeeklyItem(index: integer) -> boolean, string`
+- `TaskBoard.GetCapabilities() -> table<string, boolean>`
+- `TaskBoard.GetState() -> TaskBoardState|nil, string`
+- `TaskBoard.IsAvailable() -> boolean`
+- `TaskBoard.OpenBounty() -> boolean, string`
+- `TaskBoard.OpenShop() -> boolean, string`
+- `TaskBoard.OpenWeekly() -> boolean, string`
+- `TaskBoard.RerollBounty() -> boolean, string`
+- `TaskBoard.SelectBounty(slot: integer) -> boolean, string`
+- `TaskBoard.UnlockPreference(slot: integer) -> boolean, string`
+- `TaskBoard.UpgradeTalisman(upgradeId: integer) -> boolean, string`
 
 ### ui.lua
 - `UI.ActionRow(id: string, label: string, enabled: boolean, selected: boolean, onSelect?: function(), onToggle?: function(value:boolean), onDelete?: function(), onEdit?: function(), options?: UIActionRowOptions) -> nil`
@@ -6471,6 +8452,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `UI.Column(id: string, options?: UIContainerOptions, builder: function()) -> nil`
 - `UI.Combo(id: string, label: string, selectedIndex: integer, items: string[], onChange?: function(value:integer), options?: UIWidgetOptions) -> nil`
 - `UI.ContextMenu(id: string, options?: UIContainerOptions, builder: function()) -> nil`
+- `UI.CreateSystemTester(config: SystemTesterConfig) -> SystemTesterHandle`
 - `UI.CreateWindow(id: string, title: string, buildCallback: function(), options?: UIWindowOptions) -> UIWindow`
 - `UI.Disabled(disabled: boolean, builder: function()) -> nil`
 - `UI.DragFloat(id: string, label: string, value: number, minimum: number, maximum: number, onChange?: function(value:number), options?: UIWidgetOptions) -> nil`
@@ -6492,6 +8474,7 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `UI.ItemButton(id: string, itemId: integer, onClick?: function(), options?: UITextureOptions) -> nil`
 - `UI.ItemSlot(id: string, itemId: integer, label?: string, onClick?: function(), options?: UITextureOptions) -> nil`
 - `UI.ItemTexture(id: string, itemId: integer, options?: UITextureOptions) -> nil`
+- `UI.LiveSnapshot(id: string, getter: SystemMemoryGetter, onRead?: SystemMemoryReadCallback) -> nil`
 - `UI.LoadingIndicator(id: string, label: string, options?: UIWidgetOptions) -> nil`
 - `UI.MetricCard(id: string, label: string, value: string|number, options?: UIMetricCardOptions) -> nil`
 - `UI.Modal(id: string, label: string, options?: UIContainerOptions, builder: function()) -> nil`
@@ -6582,3 +8565,17 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `WebSocketConnection:Receive(timeoutMs?: integer) -> WebSocketEvent`
 - `WebSocketConnection:Send(data: string, binary?: boolean) -> boolean, string|nil`
 
+### wheel.lua
+- `Wheel.ApplyBuild(points: integer[]) -> boolean, string`
+- `Wheel.DestroyGem(gemId: integer) -> boolean, string`
+- `Wheel.GetCapabilities() -> table<string, boolean>`
+- `Wheel.GetState() -> WheelState|nil, string`
+- `Wheel.ImproveGemGrade(fragmentType: integer, modifierId: integer) -> boolean, string`
+- `Wheel.IsAvailable() -> boolean, string`
+- `Wheel.LoadPreset(name: string) -> boolean, string`
+- `Wheel.Open(ownerId: integer) -> boolean, string`
+- `Wheel.Reset() -> boolean, string`
+- `Wheel.RevealGem(quality: integer) -> boolean, string`
+- `Wheel.Save() -> boolean, string`
+- `Wheel.SwitchGemDomain(gemId: integer) -> boolean, string`
+- `Wheel.ToggleGemLock(gemId: integer) -> boolean, string`
