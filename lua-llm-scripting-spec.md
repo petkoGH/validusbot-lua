@@ -40,6 +40,10 @@ protocol details, and bootstrap internals.
   `_ENV`. `_G` points to that private environment. Supported native/core globals
   are available through a restricted fallback, but user assignments do not
   modify the shared core environment.
+- Sandboxed scripts can use `Game`, including the extended native and typed
+  protocol functions documented below. Its `_`-prefixed private helpers are
+  not available; use the `Client` wrappers instead. The internal lowercase
+  `game` and `g_Creature` globals stay hidden.
 - The top-level script body is a managed coroutine. After it finishes, the
   runtime resolves and starts `init()` from the same private `_ENV`, if present.
   `init()` is also managed and may call `wait`, HTTP, or WebSocket APIs.
@@ -1874,6 +1878,24 @@ WalkerEventCallback = exactly one callback shape selected by eventId:
 
 `WalkerWaypointInput` is the exact high-level Cavebot wrapper input. It
 has no index or uniqueId input; all supported action fields pass through to native Walker. A GetWaypoints snapshot can be used as input after omitting output-only identity fields. RawWalkerWaypointInput remains an alias for the same shape.
+
+`actionConfig` uses the same nested keys as `.validuswpt` route files, for
+example `clear_tile`, `position_check`, `levitate` (waypoint type 24) and
+`check_supplies` (including `imbuement_checks`). Two keys added after 3.0.36:
+
+- `imbuing` configures the Imbuing action (Action waypoint, type 21, with
+  `actionWaypointKind` 11): `mode` is `"shrine"` or `"scroll"`;
+  `shrine_item_ids` lists up to 8 shrine item IDs; `entries` holds up to 32
+  `{ enabled: boolean, equipment_slot: integer, slot_index: integer (0..2,
+  shrine mode), imbuement: string ("<Tier> <Type>", for example
+  "Powerful Void"), scroll_item_id: integer (scroll mode), replace_when_low:
+  boolean, replace_at_minutes: integer (1..1200, default 60) }`;
+  `failure_goto_label` is optional; `action_delay_ms` is 100..10000 (default
+  1000). Equipment slots are helmet 1, backpack 3, armor 4, right hand 5, left
+  hand 6 and boots 8. Out-of-range values are clamped when the waypoint loads.
+- `minimize_containers: false` turns off container minimizing for that Reset
+  Backpacks, Deposit, Withdraw, Buy or Sell waypoint. It is true when absent;
+  containers are then minimized only when the side panels run out of room.
 Walker.AddWaypoint -> integer|false` returns the new 1-based index. Insert,
 replace, delete, clear, move, and waypoint-position mutations return `boolean`.
 `Walker.GetWaypoints -> WalkerWaypoint[]`.
@@ -1895,6 +1917,13 @@ return booleans, numeric state/count/option/range/delay getters return integers,
 and setters other than raw `Lure.SetEnabled` return booleans. Raw
 `Walker.SetEnabled`, `Lure.SetEnabled`, `Walker.Resume`, and `Walker.GoTo`
 return no values (`nil`).
+
+A label jump that goes back to the same label while the character has not
+moved waits until one second after the previous jump. This applies to
+`Walker.GoTo`, `Cavebot.GoTo`, `Cavebot.Walker.GoTo`, GoTo waypoints and the
+Check Supplies leave label, so a route or script that loops on the spot laps
+at most once per second. Jumps forward, to another label, or after the
+character moved are not delayed.
 
 The high-level Cavebot callback signatures are exact:
 
@@ -4852,7 +4881,9 @@ A script cannot use `Stop(name)` or `Restart(name)` on itself and cannot disable
 the sandbox or execute an arbitrary source string. Every script writes its own
 runtime log under the product `UserData/BotLogs` area, including explicit PASS
 and FAIL messages printed by test scripts. `GetOutput` is read-only and returns
-an empty string when no current or archived output exists.
+an empty string when no current or archived output exists. Output is archived
+only for the 64 most recently finished scripts that printed something; older
+archives are dropped (waypoint and one-shot scripts get a new name each run).
 
 ### storage.lua
 Persistent JSON-compatible values with per-script scopes and explicit named
@@ -5397,7 +5428,7 @@ Important behavior:
 - Explicit setters validate types and ranges and preserve feature side effects such as timer resets, parsed-name cache rebuilds, packet-event refreshes, and HUD state refreshes.
 - `Engine.ComboBot.GetRoomState()` omits room passwords and transport details. Lua cannot connect, disconnect, or send raw Combo Bot room commands.
 - `Engine.Scripter.Start(name)` accepts only an exact `.lua` filename returned by `Engine.Scripter.GetAvailableScripts()`. It cannot execute source strings or disable the sandbox.
-- `Engine.Scripter.GetOutput(name)` returns the current or most recently archived Runtime Workspace output for that exact script filename. It is read-only and returns an empty string when no output is available.
+- `Engine.Scripter.GetOutput(name)` returns the current or most recently archived Runtime Workspace output for that exact script filename. It is read-only and returns an empty string when no output is available. Only the 64 most recently finished scripts keep archived output.
 - A running script must call `Engine.Scripter.StopSelf()` to unload itself. Self-restart is intentionally unavailable; another script may call `Restart(name)`.
 - `Engine.HUD` element operations retain per-script ownership. A script cannot mutate or remove another script's HUD elements.
 - `Engine.Walker.Defer(timeoutMs)` returns an owner-bound decision token. Finish it with `CompleteDeferred(token)`; invalid, expired, or cross-script tokens are rejected.
@@ -8579,3 +8610,4 @@ Generated from `docs/Scripts/core`. It intentionally excludes local helpers, com
 - `Wheel.Save() -> boolean, string`
 - `Wheel.SwitchGemDomain(gemId: integer) -> boolean, string`
 - `Wheel.ToggleGemLock(gemId: integer) -> boolean, string`
+
